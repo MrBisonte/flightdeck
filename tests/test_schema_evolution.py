@@ -225,3 +225,22 @@ def test_a_state_belongs_to_the_client_that_reported_it(run_pipeline):
     states = dict(con.execute(
         "SELECT page_load_seq, count(DISTINCT state) FROM pulses GROUP BY 1").fetchall())
     assert states == {1: 1, 2: 1}
+
+
+def test_an_alarm_raised_while_a_key_is_held_loads(run_pipeline):
+    """heldKeys names the keys down when the alarm fired. An empty list in
+    wire_schema.jsonl gives the reader no element type, so it infers JSON, and
+    the first real key name fails the cast and stops the whole run."""
+    hello, beat, bye = session(with_cid="abc-123")
+    alarm = {
+        "kind": "alarm", "class": "logic-freeze", "wall": 1_788_000_001_500,
+        "perf": 1500, "pulse": beat["pulse"],
+        "blockers": {"frozen": 0, "charging": False, "dashing": 0, "buried": False,
+                     "snipeKeyHeld": False, "snipeKeyName": "Shift",
+                     "heldKeys": ["d", "Shift"], "x": 80, "y": 528,
+                     "state": "playing", "char": "archer", "map": "forest"},
+        "events": [], "srv": 1_788_000_001_501, "cid": "abc-123",
+    }
+    con = run_pipeline([hello, beat, alarm, bye])
+
+    assert con.execute("SELECT held_key_count FROM blockers").fetchall() == [(2,)]
