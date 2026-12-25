@@ -101,10 +101,7 @@
     a.className = "brand";
     a.href = "./";
     a.appendChild(document.createElement("i"));
-    a.appendChild(document.createTextNode("flightdeck "));
-    var small = document.createElement("small");
-    small.textContent = "\u00b7 Crow Archer telemetry";
-    a.appendChild(small);
+    a.appendChild(document.createTextNode("flightdeck"));
     return a;
   }
 

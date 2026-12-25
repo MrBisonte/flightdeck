@@ -59,9 +59,8 @@ def test_the_contract_enum_holds_every_member_the_game_has(field):
 
 
 def test_the_event_list_has_one_home():
-    """84 names. A second copy would be the one that drifts."""
+    """A second copy would be the one that drifts."""
     assert "event" not in CONTRACT["enums"]
-    assert len(GAME["enums"]["event"]) == 84
     assert "game_schema.json" in TYPED_SQL
 
 

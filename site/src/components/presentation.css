@@ -506,11 +506,6 @@ html:not([data-view="dashboard"]) .only-dashboard { display: none; }
   box-shadow: 0 0 0 3px var(--amber-soft);
 }
 
-.brand small {
-  color: var(--faint);
-  font-weight: 400;
-}
-
 nav.sections {
   display: flex;
   gap: 2px;
@@ -564,10 +559,6 @@ nav.sections a[aria-current="page"] {
  * floor for 12.5px. tests/test_theme_contrast.py holds both pairs. */
 .switch button[aria-pressed="true"] { background: var(--amber); color: var(--ground); }
 html[data-view="dashboard"] .switch button[aria-pressed="true"] { color: var(--ink); }
-
-/* The seven links need about 600px. The tagline gives up its place first, so
- * every link stays visible on a full width page. */
-.brand small { display: none; }
 
 /* Under 1000px the nav drops to its own row. On a phone it wraps to a second
  * line. It never scrolls sideways, because a hidden link reads as no link. */

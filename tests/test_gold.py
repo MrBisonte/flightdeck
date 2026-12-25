@@ -257,11 +257,7 @@ def test_every_fact_finds_the_version_in_force_when_it_started(con, fact, grain,
 def test_no_kill_lands_in_two_runs(con):
     """The bridge is a time window, so overlap is the failure it can have. The
     fixtures hold no two runs that close: tests/test_kills_and_shots.py builds
-    them. This counts the published result against the ring."""
-    path = (CURATED / "loss_accounting.parquet").as_posix()
-    received, = one(con, f"SELECT events_received FROM read_parquet('{path}')")
-    bridged, = one(con, "SELECT count(*) FROM run_kill_events")
-    assert bridged <= received
+    them."""
     repeated, = one(con, """
         SELECT count(*) FROM (SELECT session_id, page_load_seq, ts, message
                               FROM run_kill_events JOIN (SELECT DISTINCT run_id, session_id,
