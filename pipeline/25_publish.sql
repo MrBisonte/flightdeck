@@ -89,6 +89,7 @@ COPY (SELECT * FROM character_combat)        TO 'warehouse/curated/character_com
 -- What the pages of the new site read, one row per number they print. Each is a
 -- plain SELECT away from the page: the shares, the ranks and the totals are
 -- columns and rows here.
+COPY (SELECT * FROM home_facts)              TO 'warehouse/curated/home_facts.parquet'                    (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM refused_by_reason)       TO 'warehouse/curated/refused_by_reason.parquet'             (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM fact_stage)              TO 'warehouse/curated/fact_stage.parquet'                    (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM stage_progress)          TO 'warehouse/curated/stage_progress.parquet'                (FORMAT PARQUET, COMPRESSION ZSTD);

@@ -1497,3 +1497,50 @@ FROM incidents i
 JOIN page_load_build b USING (session_id, page_load_seq)
 GROUP BY b.build, b.build_seq, i.incident, i.what, i.location
 ORDER BY b.build_seq, times DESC, i.incident, i.what;
+
+--------------------------------------------------------------------------------
+-- home_facts. The whole warehouse in one row, for the page that opens the site.
+--
+-- It counts nothing itself where another relation already does, so Home cannot
+-- disagree with the page that explains the number. The two hero and map counts are
+-- of documented members, so played never passes documented.
+--------------------------------------------------------------------------------
+CREATE OR REPLACE VIEW home_facts AS
+SELECT CAST(c.landed_records AS INTEGER)      AS landed_records,
+       CAST(c.clean_records AS INTEGER)       AS clean_records,
+       CAST(c.quarantined_records AS INTEGER) AS quarantined_records,
+       CAST(c.flagged_records AS INTEGER)     AS flagged_records,
+       c.reconciles,
+       CAST(m.sessions AS INTEGER)            AS page_loads,
+       (SELECT CAST(count(DISTINCT (session_id, page_load_seq)) AS INTEGER)
+          FROM sessions WHERE origin_kind = 'public')       AS public_page_loads,
+       m.first_srv,
+       m.last_srv,
+       CAST(g.runs AS INTEGER)                AS runs,
+       g.minutes_played,
+       g.kill_events,
+       g.deaths,
+       (SELECT CAST(count(*) AS INTEGER) FROM build_hero_balance
+         WHERE build = 'every build' AND runs > 0
+           AND character_key IN (SELECT character_key FROM dim_character)) AS heroes_played,
+       (SELECT CAST(count(*) AS INTEGER) FROM dim_character) AS heroes_documented,
+       (SELECT CAST(count(*) AS INTEGER) FROM stage_progress
+         WHERE mode_key = 'every mode' AND in_contract AND runs_reached > 0) AS maps_reached,
+       (SELECT CAST(count(*) AS INTEGER) FROM dim_map)       AS maps_documented,
+       g.boss_encounters,
+       g.boss_defeated,
+       m.errors,
+       m.alarms,
+       m.gaps,
+       -- The tab was visible on both sides, so throttling does not explain the
+       -- silence. The same rule as the last branch of gap_explained.
+       (SELECT CAST(count(*) AS INTEGER) FROM srv_gaps
+         WHERE coalesce(prev_vis, '') <> 'hidden' AND coalesce(vis, '') <> 'hidden')
+                                                            AS unexplained_gaps,
+       CAST(coalesce(l.events_received, 0) AS INTEGER)       AS events_received,
+       CAST(coalesce(l.events_lost_by_id_gap, 0) AS INTEGER) AS events_lost,
+       (SELECT CAST(count(*) AS INTEGER) FROM unknown_values) AS unknown_values,
+       (SELECT CAST(count(DISTINCT build) AS INTEGER) FROM page_load_build
+         WHERE build NOT IN ('before versions', 'no hello record')) AS builds,
+       (SELECT arg_max(build, first_srv) FROM page_load_build) AS latest_build
+FROM contract_reconciliation c, warehouse_manifest m, game_summary g, loss_accounting l;
