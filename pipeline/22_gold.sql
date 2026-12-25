@@ -412,7 +412,8 @@ FROM named WHERE victim IS NOT NULL;
 --
 -- kills is max(), not max() - min(), because the counter resets to zero when a
 -- run starts from the menu. run_pulse has already taken off what a retry opens
--- with.
+-- with. A kill in the second of the death arrives on the gameover beat, which is
+-- not part of the run, so closing_kills adds what the counter gained there.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE TABLE fact_run AS
 WITH bounds AS (
@@ -421,14 +422,16 @@ WITH bounds AS (
     FROM run_pulse GROUP BY run_id
 ),
 ended AS (
-    -- The first state after the run, which is how a run reports its ending.
-    SELECT b.run_id, (
-        SELECT arg_min(p.state, p.srv) FROM pulses p
-        WHERE p.session_id = b.session_id
-          AND p.page_load_seq = b.page_load_seq
-          AND p.srv > b.last_srv
-    ) AS ended_on
+    -- The first state after the run, which is how a run reports its ending, and
+    -- the kills the counter gained on that beat. A reset counter gains nothing.
+    SELECT b.run_id,
+           arg_min(p.state, p.srv) FILTER (WHERE p.srv > b.last_srv) AS ended_on,
+           greatest(arg_min(p.kills, p.srv) FILTER (WHERE p.srv > b.last_srv)
+                    - arg_max(p.kills, p.srv) FILTER (WHERE p.srv <= b.last_srv), 0)
+               AS closing_kills
     FROM bounds b
+    JOIN pulses p ON p.session_id = b.session_id AND p.page_load_seq = b.page_load_seq
+    GROUP BY b.run_id
 ),
 counted AS (
     SELECT run_id,
@@ -464,7 +467,7 @@ SELECT r.run_id,
        -- does not send. So crow_kills is the same fact from the event ring, and
        -- kill_reconciliation compares those two. kill_events is every kill, the
        -- sum of the three kinds.
-       max(r.kills)                                            AS kills,
+       max(r.kills) + coalesce(any_value(e.closing_kills), 0)  AS kills,
        CAST(coalesce(any_value(c.crow_kills), 0) AS INTEGER)     AS crow_kills,
        CAST(coalesce(any_value(c.skeleton_kills), 0) AS INTEGER) AS skeleton_kills,
        CAST(coalesce(any_value(c.soldier_kills), 0) AS INTEGER)  AS soldier_kills,
