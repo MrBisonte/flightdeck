@@ -77,6 +77,8 @@ def both(tmp_path, monkeypatch):
     for name, records in originals.items():
         write_log(source / name, records)
     cids = frozenset(r["cid"] for records in originals.values() for r in records)
+    # An import refuses a fixture. This test puts one in the store and nowhere else.
+    monkeypatch.setattr(recordings, "fixture_cids", lambda con: set())
     recordings.import_folder(FolderStore(tmp_path / "store"), KEY, source, cids)
     return (published(tmp_path / "raw", monkeypatch, LOCAL | originals),
             published(tmp_path / "stored", monkeypatch, LOCAL,

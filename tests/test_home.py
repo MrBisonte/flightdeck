@@ -14,7 +14,7 @@ def test_home_counts_the_whole_warehouse(warehouse_of):
                heroes_played, heroes_documented, maps_reached, maps_documented, unknown_values,
                builds, latest_build
         FROM home_facts""").fetchall()
-    assert row == [(12, 11, 1, 1, True, 2, 0, 2, 1, 5, 0.1, 2, 5, 1, 5, 1, 0, "before versions")]
+    assert row == [(12, 11, 1, 1, True, 2, 0, 2, 1, 5, 0.1, 2, 5, 1, 5, 1, 0, None)]
 
 
 def test_home_stands_on_an_empty_recording(warehouse_of):
