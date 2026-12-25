@@ -8,24 +8,37 @@
 # description each. tests/test_contract.py names every value the three disagree
 # on.
 #
-# Enforcement: pipeline/10_typed.sql. A row that violates any rule below is
-# written to the quarantine relation with a reason. Nothing is silently dropped.
+# Enforcement: pipeline/10_typed.sql. Two answers, and nothing is dropped.
+#
+#   A broken record goes to quarantine with a reason and leaves every clean
+#   relation. Broken means: a required field is missing, a cap is passed, or an
+#   invariant does not hold.
+#   An unknown value is flagged. The record stays in every relation, and
+#   unknown_values names the value. Unknown means: not in the enums below.
 
 version: 1
 
 record_kinds: [hello, beat, alarm, err, bye]
 
+# Missing means absent or null. pipeline/10_typed.sql repeats this block as the
+# contract_required_fields table, and tests/test_contract_enforcement.py leaves
+# out each field in turn.
 required_fields:
   all:   [kind, srv]
   hello: [wall, href, ua, dpr]
-  beat:  [wall, perf, raf, vis, pulse, events]
+  beat:  [wall, perf, raf, vis, events]
   alarm: [class, wall, perf, pulse, blockers, trace, events]
-  err:   [wall, msg, stack, events]
+  err:   [wall, msg, events]
   bye:   [wall, events]
 
-# Fields a record may leave out. A recording made before the field existed has
-# none, and the column reads NULL.
+# Fields a record may leave out. The column then reads NULL.
 optional_fields:
+  beat:
+    pulse: null until the game has started
+    dropped: present only when a beat had to cut events
+  err:
+    stack: absent when the page throws something that is not an Error
+  # Absent on a recording made before the field existed.
   hello:
     build: package version, then +, then the short commit
     notice: version of the publication notice the player saw
@@ -116,13 +129,20 @@ caps:
     - {value: 1000000, valid_from: "2026-08-31T05:47:22Z"}
 
 invariants:
+  # reason is the value quarantine carries for a record that breaks the rule.
+  #
   # srv is stamped by the server on arrival, so it is the only clock the page
-  # cannot influence. It must be present and must not go backwards within a
-  # session file.
+  # cannot influence.
+  #
+  # No rule says srv never goes backwards, because the file cannot prove it. srv
+  # is the only record of the arrival order, so a check that sorts on srv always
+  # passes. The line order is the order the writes finished, not the order the
+  # records arrived: the sink stamps a record first and appends it after. One
+  # line in 100319 local records sits 1 ms out of order for that reason.
   - name: srv_present
     rule: srv IS NOT NULL
-  - name: srv_monotonic_per_session
-    rule: srv >= lag(srv) within session_id ordered by arrival
+    reason: srv_missing
   # A page load opens with hello. Records before the first hello are orphans.
-  - name: page_load_opens_with_hello
-    rule: page_load_seq >= 1
+  - name: file_opens_with_hello
+    rule: a hello record arrived in the session file before this record, or is it
+    reason: orphan_record_no_hello

@@ -437,3 +437,24 @@ def test_the_scorecard_covers_every_run(con):
         SELECT (SELECT count(*) FROM run_scorecard), (SELECT count(*) FROM fact_run)
     """)
     assert rows == runs
+
+
+# --------------------------------------------------------------------------
+# The contract on the committed fixtures
+# --------------------------------------------------------------------------
+def published(con, name):
+    return f"read_parquet('{(CURATED / f'{name}.parquet').as_posix()}')"
+
+
+def test_the_fixtures_carry_no_unknown_value(con):
+    """Every value in them is documented. A row here means the contract fell
+    behind the game."""
+    assert con.execute(f"FROM {published(con, 'unknown_values')}").fetchall() == []
+
+
+def test_the_published_counts_add_up_without_a_filter(con):
+    """clean + quarantine = landed, from the files a reader can download."""
+    landed, clean, flagged = one(con, "SELECT landed_records, clean_records, flagged_records "
+                                      f"FROM {published(con, 'contract_reconciliation')}")
+    held, = one(con, f"SELECT count(*) FROM {published(con, 'quarantine')}")
+    assert (landed, clean, held, flagged) == (1546, 1545, 1, 0)

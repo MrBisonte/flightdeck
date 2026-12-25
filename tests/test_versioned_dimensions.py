@@ -237,10 +237,10 @@ def test_a_rebuild_from_nothing_reproduces_the_history(baseline, tmp_path_factor
 
 
 def test_every_pulse_finds_the_state_version_in_force(baseline):
-    """run_pulse joins dim_app_state as-of with an inner join, so a pulse whose
-    state had no version in force when it arrived would vanish from every run
-    without a trace. The typed layer already quarantines an unknown state, so
-    every pulse that reaches here must find exactly one version."""
+    """run_pulse joins dim_app_state as-of. A pulse whose state had no version in
+    force when it arrived is placed by inference, which is right for a new state
+    and wrong for a documented one with a bad date. Two versions would count the
+    pulse twice. So every fixture pulse must find exactly one."""
     lost, = query(baseline, """
         SELECT count(*) FROM pulses p
         WHERE (SELECT count(*) FROM dim_app_state d

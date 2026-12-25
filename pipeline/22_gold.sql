@@ -16,7 +16,9 @@
 --    carries two flags. `in_run` says the state occurs while a run is in
 --    progress. `is_run_state` says the simulation clock advances. They differ:
 --    `talents` and `stage_intro` sit inside a run with the clock stopped, so
---    wall time and play time are different numbers and both are published.
+--    wall time and play time are different numbers and both are published. A
+--    state the file does not list is placed by its clock and its neighbours,
+--    see run_pulse, and unknown_values names it.
 --
 -- 3. No defeat event exists. The wire format records no boss result, and `win`
 --    never occurs in the fixtures. So a boss encounter carries the state that
@@ -225,7 +227,45 @@ ORDER BY is_total, dimension;
 -- to cast it back.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE TABLE run_pulse AS
-WITH labelled AS (
+WITH known AS (
+    SELECT p.*,
+           d.in_run,
+           d.is_run_state,
+           -- The clock moved while the page stayed in this state. A step across a
+           -- change of state proves nothing, because the state before it may have
+           -- moved the clock.
+           lag(p.state) OVER w = p.state AND p.t > lag(p.t) OVER w AS clock_moved
+    FROM pulses p
+    -- The version in force when the pulse arrived. LEFT, because a state the
+    -- contract does not know has no version, and its pulses must not vanish.
+    LEFT JOIN dim_app_state d
+      ON d.state_key = p.state
+     AND srv_time(p.srv) >= d.valid_from
+     AND srv_time(p.srv) <  coalesce(d.valid_to, 'infinity'::TIMESTAMPTZ)
+    WINDOW w AS (PARTITION BY p.session_id, p.page_load_seq ORDER BY p.srv)
+),
+-- An unknown state in which the simulation clock runs is play, in a run and
+-- advancing. That is what is_run_state says about a known one.
+inferred AS (
+    SELECT state, coalesce(bool_or(clock_moved), false) AS clock_runs
+    FROM known WHERE in_run IS NULL GROUP BY state
+),
+placed AS (
+    SELECT k.* EXCLUDE (in_run, is_run_state, clock_moved),
+           coalesce(k.in_run, CASE WHEN i.clock_runs THEN true END) AS in_run,
+           coalesce(k.is_run_state, i.clock_runs, false)            AS is_run_state
+    FROM known k
+    LEFT JOIN inferred i ON k.in_run IS NULL AND i.state IS NOT DISTINCT FROM k.state
+),
+-- An unknown state with a still clock is a screen. It belongs to a run when the
+-- state before it did, so a new overlay does not cut one run into two.
+settled AS (
+    SELECT * REPLACE (coalesce(in_run, last_value(in_run IGNORE NULLS) OVER (
+                          PARTITION BY session_id, page_load_seq ORDER BY srv
+                          ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), false) AS in_run)
+    FROM placed
+),
+labelled AS (
     SELECT p.session_id,
            p.page_load_seq,
            p.client_id,
@@ -237,19 +277,13 @@ WITH labelled AS (
            p.boss                                         AS boss_key,
            p.kills,
            p.hp,
-           d.in_run,
-           d.is_run_state,
-           lag(d.in_run) OVER w                           AS prev_in_run,
+           p.in_run,
+           p.is_run_state,
+           lag(p.in_run) OVER w                           AS prev_in_run,
            -- The wall time this pulse covers, measured to the next pulse in the
            -- same page load. The last pulse of a page load covers nothing.
            coalesce(lead(p.srv) OVER w - p.srv, 0) / 1000.0 AS held_s
-    FROM pulses p
-    -- The version in force when the pulse arrived. Every state predates every
-    -- pulse, and tests/test_versioned_dimensions.py fails if one does not.
-    JOIN dim_app_state d
-      ON d.state_key = p.state
-     AND srv_time(p.srv) >= d.valid_from
-     AND srv_time(p.srv) <  coalesce(d.valid_to, 'infinity'::TIMESTAMPTZ)
+    FROM settled p
     WINDOW w AS (PARTITION BY p.session_id, p.page_load_seq ORDER BY p.srv)
 ),
 numbered AS (
@@ -449,17 +483,19 @@ SELECT count(*)                              AS runs,
        round(avg(kills), 1)                  AS avg_kills
 FROM fact_run;
 
+-- FULL, so a character nobody played keeps a row and so does one the reference
+-- does not know. The second has no description.
 CREATE OR REPLACE VIEW character_usage AS
-SELECT d.character_key,
+SELECT coalesce(d.character_key, r.character_key)  AS character_key,
        d.description,
        count(r.run_id)                            AS runs,
        round(coalesce(sum(r.sim_active_s), 0), 1) AS sim_active_s,
        coalesce(max(r.kills), 0)                  AS best_kills,
        round(coalesce(avg(r.kills), 0), 1)        AS avg_kills
 FROM dim_character d
-LEFT JOIN fact_run r ON r.character_key = d.character_key
+FULL JOIN fact_run r ON r.character_key = d.character_key
 GROUP BY ALL
-ORDER BY runs DESC, d.character_key;
+ORDER BY runs DESC, character_key;
 
 CREATE OR REPLACE VIEW boss_encounters_by_kind AS
 SELECT d.boss_key,

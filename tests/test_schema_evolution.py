@@ -105,15 +105,15 @@ def test_an_orphan_goodbye_is_quarantined_not_dropped(run_pipeline):
     assert con.execute("SELECT reconciles FROM contract_reconciliation").fetchone()[0] is True
 
 
-def test_a_state_outside_the_contract_is_quarantined(run_pipeline):
+def test_a_state_outside_the_contract_is_flagged_and_kept(run_pipeline):
     records = session(with_cid="abc-123")
     records[1]["pulse"]["state"] = "not_a_real_state"
     con = run_pipeline(records)
 
-    rows = con.execute(
-        "SELECT relation, reason, detail FROM quarantine WHERE reason LIKE 'state%'"
-    ).fetchall()
-    assert rows == [("pulses", "state_not_in_contract", "state=not_a_real_state")]
+    assert con.execute("SELECT field, value, records FROM unknown_values").fetchall() \
+        == [("state", "not_a_real_state", 1)]
+    assert con.execute("SELECT count(*) FROM quarantine").fetchone() == (0,)
+    assert con.execute("SELECT count(*) FROM pulses").fetchone() == (1,)
 
 
 def test_a_beat_over_the_event_cap_is_quarantined(run_pipeline):
@@ -239,6 +239,7 @@ def test_an_alarm_raised_while_a_key_is_held_loads(run_pipeline):
                      "snipeKeyHeld": False, "snipeKeyName": "Shift",
                      "heldKeys": ["d", "Shift"], "x": 80, "y": 528,
                      "state": "playing", "char": "archer", "map": "forest"},
+        "trace": {"level": "off", "frames": 0, "spans": {}},
         "events": [], "srv": 1_788_000_001_501, "cid": "abc-123",
     }
     con = run_pipeline([hello, beat, alarm, bye])

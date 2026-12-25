@@ -133,6 +133,13 @@ def test_cloudevent_ids_are_unique(export, con):
     assert len(ids) == len(set(ids))
 
 
+def test_the_metrics_report_flagged_records(export, con):
+    """A flagged record writes no quarantine log, so the gauge is the signal a
+    backend can alert on."""
+    metrics = export.build_otlp_metrics(con)["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]
+    assert "flightdeck.records.flagged" in [m["name"] for m in metrics]
+
+
 # --------------------------------------------------------------------------
 # The payload set
 # --------------------------------------------------------------------------

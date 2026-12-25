@@ -35,6 +35,7 @@ sql:
   sessions: ./data/curated/sessions.parquet
   spans: ./data/curated/spans.parquet
   srv_gaps: ./data/curated/srv_gaps.parquet
+  unknown_values: ./data/curated/unknown_values.parquet
   warehouse_manifest: ./data/curated/warehouse_manifest.parquet
 ---
 

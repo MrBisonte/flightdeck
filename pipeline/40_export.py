@@ -274,6 +274,7 @@ def build_otlp_metrics(con: duckdb.DuckDBPyConnection) -> dict:
     recon = _rows(con, "contract_reconciliation")[0]
     gauge("flightdeck.records.landed", "{record}", [(recon["landed_records"], {})])
     gauge("flightdeck.records.quarantined", "{record}", [(recon["quarantined_records"], {})])
+    gauge("flightdeck.records.flagged", "{record}", [(recon["flagged_records"], {})])
 
     gauge("flightdeck.alarms", "{alarm}", [
         (row["n"], {"alarm.class": row["class"]}) for row in _rows(con, "alarms_by_class")

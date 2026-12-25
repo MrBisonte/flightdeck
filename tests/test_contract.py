@@ -174,13 +174,6 @@ def test_every_unit_is_defined():
         assert entry["source"].startswith("src/"), field
 
 
-def test_alarm_classes_in_sql_match_the_contract():
-    match = re.search(r"class NOT IN \(([^)]*)\)", TYPED_SQL)
-    assert match, "the alarm class check is missing from the typed layer"
-    in_sql = sorted(v.strip().strip("'") for v in match.group(1).split(","))
-    assert in_sql == sorted(CONTRACT["enums"]["alarm_class"])
-
-
 def test_every_declared_record_kind_has_required_fields():
     for kind in CONTRACT["record_kinds"]:
         assert kind in CONTRACT["required_fields"], f"{kind} has no required fields"

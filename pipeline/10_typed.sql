@@ -10,9 +10,10 @@
 --    the page load's identity, from the recorder's own cid; page_load_seq ranks
 --    those clients by when each one first arrived.
 --
--- 2. Nothing is dropped. A row that violates the contract is written to
---    quarantine with a reason and excluded from the clean relations, so the
---    counts always reconcile: clean + quarantined = landed.
+-- 2. Nothing is dropped. A broken record is written to quarantine with a reason
+--    and leaves every clean relation, so the counts always reconcile:
+--    clean + quarantined = landed. A record that carries a value the contract
+--    does not know is not broken. It stays, and unknown_values names the value.
 
 CREATE OR REPLACE VIEW raw AS
 SELECT * FROM read_parquet('warehouse/raw/**/*.parquet', hive_partitioning = true);
@@ -143,10 +144,48 @@ SELECT
 FROM opened;
 
 --------------------------------------------------------------------------------
--- Quarantine. Built before the clean relations, because they are defined as
+-- Broken records. Built before the clean relations, because they are defined as
 -- everything that is not in here.
 --------------------------------------------------------------------------------
-CREATE OR REPLACE TABLE quarantine AS
+
+-- Mirrored from required_fields in contracts/flight_log.yml, the same way the
+-- caps are. tests/test_contract_enforcement.py asserts these agree.
+CREATE OR REPLACE TABLE contract_required_fields (kind VARCHAR, field VARCHAR);
+INSERT INTO contract_required_fields VALUES
+    ('all',   'kind'), ('all',   'srv'),
+    ('hello', 'wall'), ('hello', 'href'), ('hello', 'ua'),  ('hello', 'dpr'),
+    ('beat',  'wall'), ('beat',  'perf'), ('beat',  'raf'), ('beat',  'vis'),
+    ('beat',  'events'),
+    ('alarm', 'class'), ('alarm', 'wall'), ('alarm', 'perf'), ('alarm', 'pulse'),
+    ('alarm', 'blockers'), ('alarm', 'trace'), ('alarm', 'events'),
+    ('err',   'wall'), ('err',   'msg'), ('err',   'events'),
+    ('bye',   'wall'), ('bye',   'events');
+
+-- One row per rule a record breaks. rule_seq orders the rules, so a record that
+-- breaks two always reports the same one first.
+CREATE OR REPLACE TABLE record_breaks AS
+WITH absent AS (
+    SELECT record_id, kind,
+           unnest([CASE WHEN kind     IS NULL THEN 'kind'     END,
+                   CASE WHEN wall     IS NULL THEN 'wall'     END,
+                   CASE WHEN perf     IS NULL THEN 'perf'     END,
+                   CASE WHEN raf      IS NULL THEN 'raf'      END,
+                   CASE WHEN vis      IS NULL THEN 'vis'      END,
+                   CASE WHEN href     IS NULL THEN 'href'     END,
+                   CASE WHEN ua       IS NULL THEN 'ua'       END,
+                   CASE WHEN dpr      IS NULL THEN 'dpr'      END,
+                   CASE WHEN pulse    IS NULL THEN 'pulse'    END,
+                   CASE WHEN events   IS NULL THEN 'events'   END,
+                   CASE WHEN class    IS NULL THEN 'class'    END,
+                   CASE WHEN blockers IS NULL THEN 'blockers' END,
+                   CASE WHEN trace    IS NULL THEN 'trace'    END,
+                   CASE WHEN msg      IS NULL THEN 'msg'      END]) AS field
+    FROM landed
+)
+SELECT 1 AS rule_seq, record_id, 'landed' AS relation, 'srv_missing' AS reason,
+       'srv IS NULL' AS detail
+FROM landed WHERE srv IS NULL
+UNION ALL
 -- A record that arrives before the first hello of its file. The page was
 -- already open when the dev server restarted, so its goodbye landed in a file
 -- that never saw it say hello.
@@ -155,69 +194,115 @@ CREATE OR REPLACE TABLE quarantine AS
 -- exactly these records and now ranks page loads from one, so the old test
 -- named a number rather than the condition and stopped matching when the
 -- number moved. See DEF-16.
-SELECT 'landed' AS relation, session_id, page_load_seq, srv, kind,
-       'orphan_record_no_hello' AS reason,
-       'record precedes the first hello in its session file' AS detail
+SELECT 2, record_id, 'landed', 'orphan_record_no_hello',
+       'record precedes the first hello in its session file'
 FROM landed WHERE precedes_first_hello
 UNION ALL
-SELECT 'pulses', session_id, page_load_seq, srv, kind, 'state_not_in_contract',
-       'state=' || coalesce(pulse.state, '<null>')
-FROM landed
-WHERE pulse IS NOT NULL AND pulse.state NOT IN (SELECT state FROM ref_states)
+-- srv has its own reason above, so it is not named twice.
+SELECT 3, a.record_id, 'landed', 'required_field_missing',
+       'missing=' || string_agg(a.field, ', ' ORDER BY a.field)
+FROM absent a
+JOIN contract_required_fields r ON r.field = a.field AND (r.kind = 'all' OR r.kind = a.kind)
+GROUP BY a.record_id
 UNION ALL
-SELECT 'pulses', session_id, page_load_seq, srv, kind, 'mode_not_in_contract',
-       'mode=' || coalesce(pulse.mode, '<null>')
-FROM landed
-WHERE pulse IS NOT NULL AND pulse.mode NOT IN (SELECT mode FROM ref_modes)
+SELECT 4, record_id, 'beats', 'events_per_beat_over_cap', 'events=' || len(events)
+FROM landed WHERE kind = 'beat' AND len(events) > cap('events_per_beat')
 UNION ALL
-SELECT 'pulses', session_id, page_load_seq, srv, kind, 'char_not_in_contract',
-       'char=' || coalesce(pulse."char", '<null>')
-FROM landed
-WHERE pulse IS NOT NULL AND pulse."char" NOT IN (SELECT "char" FROM ref_chars)
+SELECT 5, record_id, 'sessions', 'events_per_bye_over_cap', 'events=' || len(events)
+FROM landed WHERE kind = 'bye' AND len(events) > cap('events_per_bye')
 UNION ALL
-SELECT 'pulses', session_id, page_load_seq, srv, kind, 'boss_not_in_contract',
-       'boss=' || pulse.boss
-FROM landed
-WHERE pulse IS NOT NULL AND pulse.boss IS NOT NULL
-  AND pulse.boss NOT IN (SELECT boss FROM ref_bosses)
-UNION ALL
-SELECT 'alarms', session_id, page_load_seq, srv, kind, 'alarm_class_not_in_contract',
-       'class=' || coalesce(class, '<null>')
-FROM landed
-WHERE kind = 'alarm' AND class NOT IN ('loop-dead', 'logic-freeze', 'no-frames')
-UNION ALL
-SELECT 'beats', session_id, page_load_seq, srv, kind, 'events_per_beat_over_cap',
-       'events=' || CAST(len(events) AS VARCHAR)
-FROM landed
-WHERE kind = 'beat' AND len(events) > cap('events_per_beat')
-UNION ALL
-SELECT 'sessions', session_id, page_load_seq, srv, kind, 'events_per_bye_over_cap',
-       'events=' || CAST(len(events) AS VARCHAR)
-FROM landed
-WHERE kind = 'bye' AND len(events) > cap('events_per_bye')
-UNION ALL
-SELECT 'spans', session_id, page_load_seq, srv, kind, 'trace_frames_over_cap',
-       'frames=' || CAST(trace.frames AS VARCHAR)
-FROM landed
-WHERE trace IS NOT NULL AND trace.frames > cap('trace_frames')
-UNION ALL
--- Default-deny, made visible. An origin no reference row names still reaches
--- the relations, because a page load is evidence whatever served it, but it is
--- reported here rather than passed over in silence.
-SELECT 'sessions', session_id, page_load_seq, srv, kind, 'origin_not_in_reference',
-       'origin=' || origin_of(href)
-FROM landed
-WHERE kind = 'hello' AND origin_of(href) NOT IN (SELECT origin FROM ref_origins)
-UNION ALL
-SELECT 'landed', session_id, page_load_seq, srv, kind, 'srv_missing', 'srv IS NULL'
-FROM landed WHERE srv IS NULL;
+SELECT 6, record_id, 'spans', 'trace_frames_over_cap', 'frames=' || trace.frames
+FROM landed WHERE trace.frames > cap('trace_frames');
 
--- Everything downstream reads this, never landed directly. The two conditions
--- are the two quarantine reasons that apply to a whole record, so clean and
--- quarantine stay each other's complement and the counts reconcile.
+-- One row per broken record, never two. reason is the first rule it breaks and
+-- detail names them all.
+--
+-- Every reason here takes the whole record out of the clean relations. A record
+-- over a cap used to be listed here and counted in clean as well, and the sum
+-- held only because the reconciliation left those rows out. The recorder cannot
+-- write such a record, so nothing in it can be trusted, its pulse included. Now
+-- the claim needs no filter, and a reader can check it with three counts:
+-- clean + quarantine = landed.
+CREATE OR REPLACE TABLE quarantine AS
+WITH broken AS (
+    SELECT record_id,
+           arg_min(relation, rule_seq)                AS relation,
+           arg_min(reason, rule_seq)                  AS reason,
+           string_agg(detail, '; ' ORDER BY rule_seq) AS detail
+    FROM record_breaks GROUP BY record_id
+)
+SELECT b.relation, l.session_id, l.page_load_seq, l.srv, l.kind, b.reason, b.detail
+FROM landed l
+JOIN broken b USING (record_id);
+
+-- Everything downstream reads this, never landed directly.
 CREATE OR REPLACE VIEW clean AS
 SELECT * FROM landed
-WHERE NOT precedes_first_hello AND srv IS NOT NULL;
+WHERE record_id NOT IN (SELECT record_id FROM record_breaks);
+
+--------------------------------------------------------------------------------
+-- Unknown values. A new boss is not a broken record. It is a contract that has
+-- not caught up with the game, so the record stays and the value is named here.
+--------------------------------------------------------------------------------
+
+-- The log ring holds two things. attachToEvents in src/sim/log.ts writes each
+-- game event with the source EventBus and the event type as the message. Every
+-- other source is a diagnostic line in free text: `tab visible` from recorder,
+-- `1 frames` from trace, `menu -> playing` from transitionTo.
+CREATE OR REPLACE MACRO is_game_event(source) AS source = 'EventBus';
+
+-- One row per clean record and unknown value. The field names are the list names
+-- in contracts/game_schema.json, plus kind and origin.
+CREATE OR REPLACE TABLE record_flags AS
+WITH carried AS (
+    SELECT record_id, srv, 'kind' AS field, kind AS value FROM clean
+    UNION ALL
+    SELECT record_id, srv, 'state', coalesce(pulse.state, '<null>')  FROM clean WHERE pulse IS NOT NULL
+    UNION ALL
+    SELECT record_id, srv, 'mode',  coalesce(pulse.mode, '<null>')   FROM clean WHERE pulse IS NOT NULL
+    UNION ALL
+    SELECT record_id, srv, 'map',   coalesce(pulse."map", '<null>')  FROM clean WHERE pulse IS NOT NULL
+    UNION ALL
+    SELECT record_id, srv, 'char',  coalesce(pulse."char", '<null>') FROM clean WHERE pulse IS NOT NULL
+    UNION ALL
+    -- No boss on the field is the normal case, so NULL is a known value here.
+    SELECT record_id, srv, 'boss',  pulse.boss FROM clean WHERE pulse.boss IS NOT NULL
+    UNION ALL
+    SELECT record_id, srv, 'alarm_class', class FROM clean WHERE kind = 'alarm'
+    UNION ALL
+    SELECT record_id, srv, 'origin', origin_of(href) FROM clean WHERE kind = 'hello'
+    UNION ALL
+    SELECT record_id, srv, 'event', message
+    FROM (
+        SELECT record_id, srv, CAST(e.source AS VARCHAR) AS source,
+               coalesce(CAST(e.message AS VARCHAR), '<null>') AS message
+        FROM (SELECT record_id, srv, unnest(events) AS e FROM clean)
+    )
+    WHERE is_game_event(source)
+),
+known AS (
+    SELECT DISTINCT 'kind' AS field, kind AS value FROM contract_required_fields WHERE kind <> 'all'
+    UNION ALL SELECT 'state',       state  FROM ref_states
+    UNION ALL SELECT 'mode',        mode   FROM ref_modes
+    UNION ALL SELECT 'map',         "map"  FROM ref_maps
+    UNION ALL SELECT 'char',        "char" FROM ref_chars
+    UNION ALL SELECT 'boss',        boss   FROM ref_bosses
+    UNION ALL SELECT 'alarm_class', class  FROM ref_alarm_classes
+    UNION ALL SELECT 'origin',      origin FROM ref_origins
+    UNION ALL SELECT 'event',       event  FROM ref_events
+)
+SELECT DISTINCT c.record_id, c.srv, c.field, c.value
+FROM carried c
+ANTI JOIN known k ON k.field = c.field AND k.value = c.value;
+
+-- The list to act on: each row is a value to add to the contract, or a defect in
+-- the game. records counts records, so a beat that drains the same unknown event
+-- twice counts once.
+CREATE OR REPLACE VIEW unknown_values AS
+SELECT field, value, count(*) AS records, min(srv) AS first_srv, max(srv) AS last_srv
+FROM record_flags
+GROUP BY field, value
+ORDER BY field, value;
 
 --------------------------------------------------------------------------------
 -- The documented relations.
@@ -368,10 +453,17 @@ WHERE p.span <> '';
 --------------------------------------------------------------------------------
 -- Reconciliation, so the counts are visible rather than claimed.
 --------------------------------------------------------------------------------
+-- clean and quarantine are counted apart, so the sum can fail. flagged_records is
+-- part of clean_records: those records carry an unknown value and are kept.
 CREATE OR REPLACE VIEW contract_reconciliation AS
-SELECT (SELECT count(*) FROM landed)                               AS landed_records,
-       (SELECT count(*) FROM clean)                                AS clean_records,
-       (SELECT count(*) FROM quarantine WHERE relation = 'landed') AS quarantined_records,
-       (SELECT count(*) FROM quarantine)                           AS quarantine_rows_all,
-       (SELECT count(*) FROM clean) + (SELECT count(*) FROM quarantine WHERE relation = 'landed')
-         = (SELECT count(*) FROM landed)                           AS reconciles;
+WITH counted AS (
+    SELECT (SELECT count(*) FROM landed)                           AS landed_records,
+           (SELECT count(*) FROM clean)                            AS clean_records,
+           (SELECT count(DISTINCT record_id) FROM record_breaks)   AS quarantined_records,
+           (SELECT count(*) FROM quarantine)                       AS quarantine_rows_all,
+           (SELECT count(DISTINCT record_id) FROM record_flags)    AS flagged_records
+)
+SELECT *,
+       clean_records + quarantine_rows_all = landed_records
+         AND quarantine_rows_all = quarantined_records             AS reconciles
+FROM counted;
