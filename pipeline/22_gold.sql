@@ -1244,3 +1244,100 @@ SELECT l.character_key, l.action_key, l.label, l.slot, l.slot_seq, l.in_catalog,
 FROM listed l
 LEFT JOIN played p USING (character_key)
 ORDER BY l.character_key, l.slot_seq NULLS LAST, l.action_key;
+
+--------------------------------------------------------------------------------
+-- run_replay. One run, drawn from one relation.
+--
+-- Two kinds of row on one axis. A beat is one pulse of the run and covers t_s to
+-- t_end_s. A moment is a point: a kill, a boss met, a boss defeated, a change of
+-- stage, the death. seq is the drawing order.
+--
+-- The axis is the server clock, all of it. An event is placed by arrived_ts, which
+-- 10_typed.sql moves from the page clock to the server clock, and a beat by srv.
+-- The page clock is not in this relation, because a page a minute slow would draw
+-- its kills before its run. run_kill_events.ts has it, for the gap between kills.
+--
+-- t_s starts at the first beat of the run, up to a second after the player did. An
+-- event from inside that second reads 0. The last events of a run arrive after its
+-- last beat, so a moment can lie past duration_s.
+--
+-- kills_so_far counts every kind of kill from the ring, so it ends on kill_events
+-- and not on the HUD counter. state, map_key, boss_key, phase and hp on a moment
+-- are what the last beat said, or the first beat when none came before.
+--------------------------------------------------------------------------------
+CREATE OR REPLACE TABLE run_replay AS
+WITH beats AS (
+    SELECT run_id, srv AS at_srv, held_s, 'beat' AS row_kind,
+           -- place orders the rows of one millisecond: the events a beat drained,
+           -- the beat, then what the beat was the first to show.
+           2 AS place,
+           struct_pack(state := state, map_key := map, boss_key := boss_key, hp := hp,
+                       phase := CASE WHEN state IN ('boss_entrance', 'boss_fight') THEN 'boss'
+                                     WHEN is_run_state THEN 'play'
+                                     ELSE 'pause' END) AS seen
+    FROM run_pulse
+),
+deaths AS (
+    -- The run says that he died. The event says when. Without it the last beat is
+    -- the latest moment that is known.
+    SELECT r.run_id, coalesce(max(e.arrived_ts), any_value(r.ended_srv)) AS at_srv
+    FROM fact_run r
+    LEFT JOIN run_events e ON e.run_id = r.run_id AND e.message = 'GAME_OVER'
+    WHERE r.outcome = 'died'
+    GROUP BY r.run_id
+),
+moments AS (
+    SELECT run_id, arrived_ts AS at_srv, 1 AS place, 'kill' AS moment, victim AS detail
+    FROM run_kill_events
+    UNION ALL
+    SELECT run_id, defeated_srv, 1, 'boss defeated', boss_key
+    FROM fact_boss_encounter WHERE defeated
+    UNION ALL
+    SELECT run_id, started_srv, 3, 'stage change', map_key
+    FROM fact_stage WHERE stage_seq > 1
+    UNION ALL
+    SELECT run_id, started_srv, 4, 'boss met', boss_key
+    FROM fact_boss_encounter
+    UNION ALL
+    SELECT run_id, at_srv, 5, 'death', NULL
+    FROM deaths
+),
+drawn AS (
+    SELECT run_id, at_srv, held_s, row_kind, place, seen,
+           CAST(NULL AS VARCHAR) AS moment, CAST(NULL AS VARCHAR) AS detail
+    FROM beats
+    UNION ALL
+    SELECT run_id, at_srv, 0, 'moment', place, NULL, moment, detail
+    FROM moments
+),
+ordered AS (
+    SELECT run_id, at_srv, held_s, row_kind, moment, detail,
+           row_number() OVER w                        AS seq,
+           count(*) FILTER (WHERE moment = 'kill') OVER so_far AS kills_so_far,
+           coalesce(last_value(seen IGNORE NULLS) OVER so_far,
+                    first_value(seen IGNORE NULLS) OVER from_here) AS seen
+    FROM drawn
+    WINDOW w AS (PARTITION BY run_id ORDER BY at_srv, place, moment, detail),
+           so_far AS (PARTITION BY run_id ORDER BY at_srv, place, moment, detail
+                      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
+           from_here AS (PARTITION BY run_id ORDER BY at_srv, place, moment, detail
+                         ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)
+),
+timed AS (
+    SELECT o.*, greatest(o.at_srv - r.started_srv, 0) / 1000.0 AS t_s
+    FROM ordered o
+    JOIN fact_run r USING (run_id)
+)
+SELECT run_id,
+       CAST(seq AS INTEGER)            AS seq,
+       round(t_s, 3)                   AS t_s,
+       round(t_s + held_s, 3)          AS t_end_s,
+       row_kind, moment, detail, at_srv,
+       seen.state                      AS state,
+       seen.phase                      AS phase,
+       seen.map_key                    AS map_key,
+       seen.boss_key                   AS boss_key,
+       CAST(seen.hp AS INTEGER)        AS hp,
+       CAST(kills_so_far AS INTEGER)   AS kills_so_far
+FROM timed
+ORDER BY run_id, seq;
