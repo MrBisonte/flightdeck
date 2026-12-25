@@ -31,7 +31,7 @@ test("a value reads as a person writes it", () => {
   assert.equal(show(null), "n/a");
 });
 
-test("a date and a time from Arrow read as DuckDB prints them", () => {
+test("a date and a timestamp from Arrow read as DuckDB prints them", () => {
   const ms = Date.UTC(2026, 7, 30, 14, 58, 58, 203);
   assert.equal(plain(ms, "Timestamp<MICROSECOND>"), "2026-08-30 14:58:58.203");
   assert.equal(plain(Date.UTC(2026, 7, 30, 10), "Timestamp<MICROSECOND, UTC>"), "2026-08-30 10:00:00");

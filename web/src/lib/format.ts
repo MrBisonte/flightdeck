@@ -10,8 +10,8 @@ export interface NumberFormat {
 }
 
 /**
- * One value of an Arrow column, as DuckDB's own command prints it. Arrow gives a
- * date and a time as milliseconds. type is the name of the column's Arrow type.
+ * One value of an Arrow column, a date or a timestamp as DuckDB prints it. Arrow gives
+ * both as milliseconds. type is the name of the Arrow type of the column.
  */
 export function plain(value: unknown, type: string): Value {
   if (value === null || value === undefined) return null;
