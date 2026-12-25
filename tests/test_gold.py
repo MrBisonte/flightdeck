@@ -15,11 +15,10 @@ The assumptions:
   - No column anywhere claims a boss was killed. The recorder emits no defeat
     event, so the strongest word available is "progressed".
   - The event ring reaches a run through a 1.5 s tolerance on the run's srv
-    bounds. No two runs sit close enough for one event to land in both, so
-    kill_events sums to the ring's own kill count and not more.
-  - The HUD counter and the kill events disagree on exactly the runs that
-    entered a second stage. That is the defect in docs/defect-log.md, and a
-    third disagreeing run would mean the cause is something else.
+    bounds, and each event goes to one run. So kill_events sums to the ring's
+    own kill count and not more.
+  - The HUD counter counts crows. It equals the CROW_KILLED events in every run,
+    and the skeletons are what kill_events adds.
 """
 import pathlib
 
@@ -253,24 +252,21 @@ def test_every_fact_finds_the_version_in_force_when_it_started(con, fact, grain,
 # --------------------------------------------------------------------------
 # The event ring, and the bridge that places it inside a run
 # --------------------------------------------------------------------------
-def test_no_event_lands_in_two_runs(con):
-    """The bridge is a time window, so overlap is the failure it can have.
-
-    Every count built on run_events is wrong by exactly the overlap if two runs
-    sit close enough for the 1.5 s tolerance to reach both.
-    """
-    overlapping, = one(con, """
-        WITH runs AS (
-            SELECT run_id, session_id, page_load_seq, min(srv) AS s0, max(srv) AS s1
-            FROM run_pulse GROUP BY ALL
-        )
-        SELECT count(*) FROM runs a JOIN runs b
-          ON a.session_id = b.session_id
-         AND a.page_load_seq = b.page_load_seq
-         AND a.run_id < b.run_id
-         AND a.s1 + 1500 >= b.s0 - 1500
+def test_no_kill_lands_in_two_runs(con):
+    """The bridge is a time window, so overlap is the failure it can have. The
+    fixtures hold no two runs that close: tests/test_kills_and_shots.py builds
+    them. This counts the published result against the ring."""
+    path = (CURATED / "loss_accounting.parquet").as_posix()
+    received, = one(con, f"SELECT events_received FROM read_parquet('{path}')")
+    bridged, = one(con, "SELECT count(*) FROM run_kill_events")
+    assert bridged <= received
+    repeated, = one(con, """
+        SELECT count(*) FROM (SELECT session_id, page_load_seq, ts, message
+                              FROM run_kill_events JOIN (SELECT DISTINCT run_id, session_id,
+                                                         page_load_seq FROM run_pulse) USING (run_id)
+                              GROUP BY ALL HAVING count(DISTINCT run_id) > 1)
     """)
-    assert overlapping == 0
+    assert repeated == 0
 
 
 def test_kill_events_sum_to_the_rings_own_count(con):
@@ -290,7 +286,7 @@ def test_kill_events_is_an_integer_in_parquet(con):
 
 
 def test_the_counter_stays_published_beside_the_events(con):
-    """The rule is that both claims ship. Dropping either hides the defect."""
+    """The rule is that both claims ship, so a reader can compare them."""
     path = (CURATED / "fact_run.parquet").as_posix()
     columns = {r[0] for r in con.execute(
         f"SELECT column_name FROM (DESCRIBE SELECT * FROM read_parquet('{path}'))"
@@ -299,29 +295,27 @@ def test_the_counter_stays_published_beside_the_events(con):
 
 
 # --------------------------------------------------------------------------
-# The finding: the HUD counter stops at the first stage
+# The HUD counter is right, and it counts crows
 # --------------------------------------------------------------------------
-def test_exactly_two_runs_disagree_and_by_the_known_amounts(con):
+def test_the_counter_agrees_with_the_crow_events_in_every_run(con):
+    disagree, = one(con, "SELECT count(*) FROM kill_reconciliation WHERE NOT agrees")
+    assert disagree == 0
+
+
+def test_the_skeletons_are_the_whole_difference(con):
+    """36 and 7. The two runs that reached the castle killed skeletons there."""
     rows = con.execute("""
-        SELECT maps_visited, events_minus_counter
-        FROM kill_reconciliation WHERE NOT agrees
-        ORDER BY events_minus_counter
+        SELECT maps_visited, kill_events - kills, skeleton_kills, soldier_kills
+        FROM fact_run WHERE kill_events <> kills ORDER BY skeleton_kills
     """).fetchall()
-    assert rows == [(2, 7), (3, 36)]
+    assert rows == [(2, 7, 7, 0), (3, 36, 36, 0)]
 
 
-def test_only_multi_map_runs_disagree(con):
-    """The claim the defect log makes. A single-map disagreement would break it."""
-    bad, = one(con, """
-        SELECT count(*) FROM kill_reconciliation
-        WHERE NOT agrees AND maps_visited = 1
-    """)
-    assert bad == 0
-    silent, = one(con, """
-        SELECT count(*) FROM kill_reconciliation
-        WHERE agrees AND maps_visited > 1
-    """)
-    assert silent == 0, "a multi-map run that agrees would mean the cause is not the stage"
+def test_the_three_kinds_sum_to_the_kill_events(con):
+    for relation in ("fact_run", "run_scorecard"):
+        bad, = one(con, f"SELECT count(*) FROM {relation} "
+                        "WHERE crow_kills + skeleton_kills + soldier_kills <> kill_events")
+        assert bad == 0, relation
 
 
 def test_reconciliation_covers_every_run(con):
@@ -390,15 +384,21 @@ def test_the_funnel_starts_from_every_run(con):
     assert first == runs
 
 
-def test_character_combat_counts_events_not_the_counter(con):
-    """The rule from kill_reconciliation, applied. The two multi-map runs are
-    why the sum here sits above the sum of the HUD counters."""
-    combat, counter = one(con, """
+def test_character_combat_counts_every_kind_of_kill(con):
+    """The HUD counters sum to less, because they leave the skeletons out."""
+    combat, crows, counter = one(con, """
         SELECT (SELECT sum(kills) FROM character_combat),
+               (SELECT sum(crow_kills) FROM character_combat),
                (SELECT sum(kills) FROM fact_run)
     """)
     assert combat == 466
-    assert combat > counter
+    assert crows == counter == 423
+
+
+def test_shots_are_the_players_own(con):
+    """The wizard once read 200. 62 of those were ice skeletons firing back."""
+    rows = con.execute("SELECT character_key, shots FROM character_combat").fetchall()
+    assert dict(rows) == {"archer": 259, "ranger": 87, "wizard": 138}
 
 
 def test_character_combat_covers_every_played_character(con):
@@ -417,17 +417,16 @@ def test_the_wizard_has_no_miss_event(con):
 
 
 # --------------------------------------------------------------------------
-# The leaderboard ranks the counter, deliberately
+# The leaderboard ranks every kill
 # --------------------------------------------------------------------------
-def test_the_scorecard_ranks_on_the_counter_not_the_events(con):
-    """Both claims travel in the row. The rank follows the number beside it."""
+def test_the_scorecard_ranks_on_every_kill(con):
     top = one(con, """
         SELECT kills, kill_events FROM run_scorecard ORDER BY rank_by_kills LIMIT 1
     """)
-    assert top == (99, 99)
+    assert top == (98, 105)
     inverted, = one(con, """
         SELECT count(*) FROM run_scorecard a JOIN run_scorecard b
-          ON a.rank_by_kills < b.rank_by_kills AND a.kills < b.kills
+          ON a.rank_by_kills < b.rank_by_kills AND a.kill_events < b.kill_events
     """)
     assert inverted == 0
 

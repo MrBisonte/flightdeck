@@ -302,45 +302,67 @@ FROM numbered
 WHERE in_run AND run_seq >= 1;
 
 --------------------------------------------------------------------------------
--- run_events. The event ring, placed inside the run it belongs to.
+-- run_events. The game events in the ring, placed inside the run they belong to.
 --
 -- pulses carry srv, the server clock. The event ring carries only the page
 -- clock, so the two cannot be compared directly. A 1.5 s tolerance either side
 -- of the run's srv bounds absorbs the skew: clock_skew measures 0 to 9 ms on
 -- localhost and 473 to 593 ms on the published build, so 1500 ms clears the
--- worst case by more than double and still cannot reach the next run, because
--- no two runs in the fixtures start within three seconds of each other. A test
--- pins that no event lands in two runs.
+-- worst case by more than double.
+--
+-- The tolerance alone is not enough. A player who restarts at once opens a run
+-- about a second after the last one, and the window then reaches both. So each
+-- event goes to one run, the nearest, and to the earlier one on a tie.
 --
 -- This sits above fact_run rather than with the other event views below,
 -- because fact_run counts kill events and cannot read a relation defined after
 -- it. One bridge, one home: run_kill_events and character_combat both read it
 -- rather than each repeating the join.
 --------------------------------------------------------------------------------
+CREATE OR REPLACE MACRO page_clock_tolerance_ms() AS 1500;
+
+-- How far a page timestamp sits outside a span of server time. 0 inside it.
+CREATE OR REPLACE MACRO ms_outside(ts, first_srv, last_srv) AS
+    greatest(first_srv - ts, ts - last_srv, 0);
+
 CREATE OR REPLACE VIEW run_events AS
 WITH runs AS (
-    SELECT run_id, session_id, page_load_seq, character_key,
+    SELECT run_id, session_id, page_load_seq,
+           arg_min(character_key, srv) AS character_key,
            min(srv) AS s0, max(srv) AS s1
     FROM run_pulse
-    GROUP BY run_id, session_id, page_load_seq, character_key
+    GROUP BY run_id, session_id, page_load_seq
 )
 SELECT r.run_id, r.character_key, e.message, e."timestamp" AS ts
 FROM events e
 JOIN runs r ON e.session_id = r.session_id
            AND e.page_load_seq = r.page_load_seq
-           AND e."timestamp" BETWEEN r.s0 - 1500 AND r.s1 + 1500;
+           AND ms_outside(e."timestamp", r.s0, r.s1) <= page_clock_tolerance_ms()
+WHERE is_game_event(e.source)
+-- events is a table, so its rowid names one event.
+QUALIFY row_number() OVER (PARTITION BY e.rowid
+                           ORDER BY ms_outside(e."timestamp", r.s0, r.s1), r.s0) = 1;
 
--- The kill events alone. Every event-grain view below stands on this.
+-- The kill events alone. Every event-grain view below stands on this. The game
+-- sends one event type per kind of victim, and this is where the three meet.
 CREATE OR REPLACE VIEW run_kill_events AS
-SELECT run_id, character_key, message, ts
-FROM run_events
-WHERE message IN ('CROW_KILLED', 'SKELETON_KILLED');
+WITH named AS (
+    SELECT run_id, character_key, message, ts,
+           CASE message WHEN 'CROW_KILLED'     THEN 'crow'
+                        WHEN 'SKELETON_KILLED' THEN 'skeleton'
+                        WHEN 'SOLDIER_KILLED'  THEN 'soldier' END AS victim
+    FROM run_events
+)
+SELECT run_id, character_key, message, victim, ts
+FROM named WHERE victim IS NOT NULL;
 
 --------------------------------------------------------------------------------
 -- fact_run. One row per run.
 --
--- kills is max(), not max() - min(), because the counter resets to zero at every
--- run start. All six fixture runs open on kills = 0, which the tests pin.
+-- kills is max(), not max() - min(), because the counter resets to zero when a
+-- run starts from the menu. One start differs since crow-archer #64: a retry of
+-- the crow king opens on the ten kills that called him, so its counter reads ten
+-- more than its events. No fixture holds a retry.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE TABLE fact_run AS
 WITH bounds AS (
@@ -359,7 +381,12 @@ ended AS (
     FROM bounds b
 ),
 counted AS (
-    SELECT run_id, count(*) AS kill_events FROM run_kill_events GROUP BY run_id
+    SELECT run_id,
+           count(*) FILTER (WHERE victim = 'crow')     AS crow_kills,
+           count(*) FILTER (WHERE victim = 'skeleton') AS skeleton_kills,
+           count(*) FILTER (WHERE victim = 'soldier')  AS soldier_kills,
+           count(*)                                    AS kill_events
+    FROM run_kill_events GROUP BY run_id
 )
 SELECT r.run_id,
        r.session_id,
@@ -382,13 +409,15 @@ SELECT r.run_id,
        max(r.srv)                                              AS ended_srv,
        round((max(r.srv) - min(r.srv)) / 1000.0, 1)            AS duration_s,
        round(sum(CASE WHEN r.is_run_state THEN r.held_s ELSE 0 END), 1) AS sim_active_s,
-       -- Two claims about the same fact, both published. kills is the HUD
-       -- counter, which the game writes onto every pulse. kill_events counts
-       -- CROW_KILLED and SKELETON_KILLED in the ring. They disagree on the two
-       -- runs that walked into a second map, because the counter stops at the
-       -- first stage. kill_reconciliation publishes the difference, and
-       -- docs/defect-log.md records it as a game defect.
+       -- kills is the HUD counter, which the game writes onto every pulse. It
+       -- counts crows only: the game keeps skeletons and soldiers in counters it
+       -- does not send. So crow_kills is the same fact from the event ring, and
+       -- kill_reconciliation compares those two. kill_events is every kill, the
+       -- sum of the three kinds.
        max(r.kills)                                            AS kills,
+       CAST(coalesce(any_value(c.crow_kills), 0) AS INTEGER)     AS crow_kills,
+       CAST(coalesce(any_value(c.skeleton_kills), 0) AS INTEGER) AS skeleton_kills,
+       CAST(coalesce(any_value(c.soldier_kills), 0) AS INTEGER)  AS soldier_kills,
        CAST(coalesce(any_value(c.kill_events), 0) AS INTEGER)  AS kill_events,
        arg_min(r.hp, r.srv)                                    AS hp_first,
        min(r.hp)                                               AS hp_min,
@@ -468,6 +497,9 @@ FROM followed;
 --------------------------------------------------------------------------------
 -- Metric views. The site reads these, and every number it shows comes from
 -- here rather than from a query a page invented.
+--
+-- best_kills, max_kills, min_kills and avg_kills below read fact_run.kills, the
+-- HUD counter, so they count crows only. fact_run.kill_events is every kill.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE VIEW game_summary AS
 SELECT count(*)                              AS runs,
@@ -532,9 +564,12 @@ ORDER BY runs DESC, outcome;
 
 -- One row per run, ranked. Every figure a leaderboard needs, at the run grain.
 --
--- rank_by_kills ranks on the HUD counter, not on kill_events, so the ranking
--- and the number beside it come from the same claim. kill_events travels in the
--- same row, and kill_reconciliation is where the two are put side by side.
+-- rank_by_kills and kills_per_min use kill_events, every kill of any kind. The
+-- HUD counter in kills counts crows only, so ranking on it would put a run that
+-- cleared a castle below one that stayed in the forest.
+--
+-- t_first_kill_s, t_50_kills_s and max_kills_one_beat read the HUD counter on
+-- the pulses, so they time crows only.
 CREATE OR REPLACE VIEW run_scorecard AS
 WITH timed AS (
     SELECT run_id, srv, state, kills, hp,
@@ -552,17 +587,20 @@ marks AS (
     FROM timed
     GROUP BY run_id
 )
-SELECT CAST(rank() OVER (ORDER BY f.kills DESC, f.sim_active_s) AS INTEGER) AS rank_by_kills,
+SELECT CAST(rank() OVER (ORDER BY f.kill_events DESC, f.sim_active_s) AS INTEGER) AS rank_by_kills,
        f.run_id,
        f.character_key,
        f.first_map,
        f.maps_visited,
        f.outcome,
        f.kills,
+       f.crow_kills,
+       f.skeleton_kills,
+       f.soldier_kills,
        f.kill_events,
        f.duration_s,
        f.sim_active_s,
-       round(f.kills * 60.0 / nullif(f.sim_active_s, 0), 1)    AS kills_per_min,
+       round(f.kill_events * 60.0 / nullif(f.sim_active_s, 0), 1) AS kills_per_min,
        m.t_first_kill_s,
        m.t_50_kills_s,
        m.t_boss_s,
@@ -601,18 +639,20 @@ GROUP BY run_id, character_key, group_id;
 CREATE OR REPLACE VIEW kill_bursts  AS SELECT * FROM kill_groups(50);
 CREATE OR REPLACE VIEW kill_streaks AS SELECT * FROM kill_groups(1000);
 
--- Two claims about the same fact. The HUD counter rides on every pulse, the
--- kill events ride on the event ring. Where they disagree, this says so and by
--- how much. It reads fact_run rather than recounting, so the number here and
--- the number on the leaderboard cannot drift apart.
+-- Two claims about the same fact, the crows killed in a run. The HUD counter
+-- rides on every pulse, the CROW_KILLED events ride on the event ring. Where they
+-- disagree, this says so and by how much. Skeletons and soldiers are left out,
+-- because the counter never claims them. It reads fact_run rather than
+-- recounting, so the number here and the number on the leaderboard cannot drift
+-- apart.
 CREATE OR REPLACE VIEW kill_reconciliation AS
 SELECT run_id,
        character_key,
        maps_visited,
        kills                      AS counter_kills,
-       kill_events                AS event_kills,
-       kill_events - kills        AS events_minus_counter,
-       kill_events = kills        AS agrees
+       crow_kills                 AS event_kills,
+       crow_kills - kills         AS events_minus_counter,
+       crow_kills = kills         AS agrees
 FROM fact_run;
 
 -- How far each run got, as a funnel over states the reference dimension
@@ -628,14 +668,16 @@ UNION ALL SELECT 'won',                       6, CAST(count(DISTINCT run_id) AS 
 ORDER BY step_seq;
 
 -- Combat profile per character from the event ring, normalised by seconds with
--- the clock running. kills counts events, not the HUD counter, which is the
--- rule kill_reconciliation exists to justify.
+-- the clock running. kills counts the events of all three kinds, not the HUD
+-- counter, which counts crows only.
+--
+-- shots counts WEAPON_FIRED, the player's own. ICE_BOLT_FIRED is an ice skeleton
+-- firing at the player, and SOLDIER_SHOT a soldier.
 CREATE OR REPLACE VIEW character_combat AS
 WITH agg AS (
     SELECT character_key,
-           CAST(sum(message IN ('WEAPON_FIRED', 'ICE_BOLT_FIRED')) AS INTEGER) AS shots,
+           CAST(sum(message = 'WEAPON_FIRED')                      AS INTEGER) AS shots,
            CAST(sum(message = 'ARROW_MISS')                        AS INTEGER) AS misses,
-           CAST(sum(message IN ('CROW_KILLED', 'SKELETON_KILLED'))  AS INTEGER) AS kills,
            CAST(sum(message = 'PLAYER_HIT')                        AS INTEGER) AS hits_taken,
            CAST(sum(message = 'PICKUP_TAKEN')                      AS INTEGER) AS pickups,
            CAST(sum(message = 'BOSS_HIT')                          AS INTEGER) AS boss_hits
@@ -644,23 +686,30 @@ WITH agg AS (
 ),
 sim AS (
     SELECT character_key,
-           sum(sim_active_s)          AS sim_s,
-           CAST(count(*) AS INTEGER)  AS runs
+           sum(sim_active_s)                    AS sim_s,
+           CAST(count(*) AS INTEGER)            AS runs,
+           CAST(sum(crow_kills) AS INTEGER)     AS crow_kills,
+           CAST(sum(skeleton_kills) AS INTEGER) AS skeleton_kills,
+           CAST(sum(soldier_kills) AS INTEGER)  AS soldier_kills,
+           CAST(sum(kill_events) AS INTEGER)    AS kills
     FROM fact_run
     GROUP BY character_key
 )
-SELECT a.character_key,
+SELECT s.character_key,
        s.runs,
        s.sim_s,
-       a.shots,
-       a.misses,
-       a.kills,
-       round(a.kills / nullif(a.shots, 0), 2)     AS kills_per_shot,
-       round(a.kills * 60.0 / s.sim_s, 1)         AS kills_per_min,
-       a.hits_taken,
-       round(a.hits_taken * 60.0 / s.sim_s, 2)    AS hits_taken_per_min,
-       a.pickups,
-       a.boss_hits
-FROM agg a
-JOIN sim s USING (character_key)
-ORDER BY a.character_key;
+       coalesce(a.shots, 0)                                AS shots,
+       coalesce(a.misses, 0)                               AS misses,
+       s.kills,
+       s.crow_kills,
+       s.skeleton_kills,
+       s.soldier_kills,
+       round(s.kills / nullif(a.shots, 0), 2)              AS kills_per_shot,
+       round(s.kills * 60.0 / nullif(s.sim_s, 0), 1)       AS kills_per_min,
+       coalesce(a.hits_taken, 0)                           AS hits_taken,
+       round(coalesce(a.hits_taken, 0) * 60.0 / nullif(s.sim_s, 0), 2) AS hits_taken_per_min,
+       coalesce(a.pickups, 0)                              AS pickups,
+       coalesce(a.boss_hits, 0)                            AS boss_hits
+FROM sim s
+LEFT JOIN agg a ON a.character_key IS NOT DISTINCT FROM s.character_key
+ORDER BY s.character_key;

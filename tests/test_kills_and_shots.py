@@ -1,0 +1,96 @@
+"""Three kinds of kill, one HUD counter, and what counts as a shot.
+
+The HUD counts crows. The game keeps skeletons and soldiers in counters of their
+own and sends neither, so the event ring is the only record of them.
+"""
+from helpers import Recording
+
+
+def mixed_run() -> Recording:
+    """2 crows, 3 skeletons and 20 soldiers. The HUD reads 2."""
+    recording = Recording()
+    recording.beat("CROW_KILLED", "CROW_KILLED", "WEAPON_FIRED", kills=2)
+    recording.beat(*["SKELETON_KILLED"] * 3, "ICE_BOLT_FIRED", map="castle")
+    recording.beat(*["SOLDIER_KILLED"] * 20, "WEAPON_FIRED", "WEAPON_FIRED", map="cavern")
+    recording.beat()
+    return recording
+
+
+KILLS = "kills, crow_kills, skeleton_kills, soldier_kills, kill_events"
+
+
+def test_a_run_counts_each_kind_of_kill(warehouse_of):
+    con = warehouse_of(mixed_run())
+    assert con.execute(f"SELECT {KILLS} FROM fact_run").fetchall() == [(2, 2, 3, 20, 25)]
+
+
+def test_every_kill_event_names_its_victim(warehouse_of):
+    con = warehouse_of(mixed_run())
+    rows = con.execute("SELECT message, victim, count(*) FROM run_kill_events "
+                       "GROUP BY ALL ORDER BY victim").fetchall()
+    assert rows == [("CROW_KILLED", "crow", 2), ("SKELETON_KILLED", "skeleton", 3),
+                    ("SOLDIER_KILLED", "soldier", 20)]
+
+
+def test_the_counter_agrees_with_the_crows_it_counts(warehouse_of):
+    con = warehouse_of(mixed_run())
+    assert con.execute("SELECT counter_kills, event_kills, events_minus_counter, agrees "
+                       "FROM kill_reconciliation").fetchall() == [(2, 2, 0, True)]
+
+
+def test_a_counter_that_misses_a_crow_still_disagrees(warehouse_of):
+    recording = Recording()
+    recording.beat("CROW_KILLED", "CROW_KILLED", kills=1)
+    con = warehouse_of(recording)
+    assert con.execute("SELECT events_minus_counter, agrees FROM kill_reconciliation"
+                       ).fetchall() == [(1, False)]
+
+
+def test_the_scorecard_ranks_every_kill(warehouse_of):
+    """The soldier run has the lower counter and the higher total."""
+    crows = Recording(cid="crows-only", srv=1_788_100_000_000)
+    crows.beat(*["CROW_KILLED"] * 5, kills=5)
+    crows.beat()
+    con = warehouse_of(mixed_run(), crows)
+    rows = con.execute(f"SELECT rank_by_kills, {KILLS}, kills_per_min FROM run_scorecard "
+                       "ORDER BY rank_by_kills").fetchall()
+    assert rows == [(1, 2, 2, 3, 20, 25, 500.0), (2, 5, 5, 0, 0, 5, 300.0)]
+
+
+def test_combat_counts_the_players_shots_only(warehouse_of):
+    """ICE_BOLT_FIRED is an ice skeleton firing at the player."""
+    con = warehouse_of(mixed_run())
+    assert con.execute("SELECT shots, kills, crow_kills, skeleton_kills, soldier_kills "
+                       "FROM character_combat").fetchall() == [(3, 25, 2, 3, 20)]
+
+
+def test_a_character_that_did_nothing_still_has_a_combat_row(warehouse_of):
+    recording = Recording()
+    recording.beat()
+    recording.beat()
+    con = warehouse_of(recording)
+    assert con.execute("SELECT character_key, runs, shots, kills FROM character_combat"
+                       ).fetchall() == [("archer", 1, 0, 0)]
+
+
+def test_a_log_line_with_an_event_name_is_no_kill(warehouse_of):
+    recording = Recording()
+    recording.beat(recording.event("CROW_KILLED", source="window"))
+    assert warehouse_of(recording).execute("SELECT kill_events FROM fact_run").fetchone() == (0,)
+
+
+# --------------------------------------------------------------------------
+# Two runs that follow each other closely
+# --------------------------------------------------------------------------
+def test_an_event_between_two_close_runs_counts_once(warehouse_of):
+    """A restart takes about a second, inside the tolerance of both runs. The
+    window alone gave the kill to each of them."""
+    recording = Recording()
+    recording.beat("CROW_KILLED", kills=1)
+    recording.beat("CROW_KILLED", kills=2)
+    recording.beat("CROW_KILLED", state="gameover")
+    recording.beat(state="playing", kills=0)
+    recording.beat("CROW_KILLED", kills=1)
+    con = warehouse_of(recording)
+    assert con.execute("SELECT kills, crow_kills FROM fact_run ORDER BY run_seq"
+                       ).fetchall() == [(2, 3), (1, 1)]
