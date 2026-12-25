@@ -5,7 +5,7 @@ half and a new half.
 """
 import pytest
 
-from helpers import SESSION_FILE, Recording, build_warehouse
+from helpers import SESSION_FILE, Recording, build_warehouse, page_load_hash
 
 CID = "06c7a45a-a550-468f-836b-729691f60b54"
 
@@ -41,8 +41,8 @@ def test_the_session_id_is_the_time_in_either_file_name(typed):
         f"session-2026-12-25T01-02-03-456Z_{CID}.jsonl": new.records,
     })
     rows = con.execute("SELECT session_id, client_id FROM sessions ORDER BY 1").fetchall()
-    assert rows == [("2026-09-01T00-00-00-000Z", "old-page-load"),
-                    ("2026-12-25T01-02-03-456Z", CID)]
+    assert rows == [("2026-09-01T00-00-00-000Z", page_load_hash("old-page-load")),
+                    ("2026-12-25T01-02-03-456Z", page_load_hash(CID))]
 
 
 def test_two_page_loads_that_opened_in_one_millisecond_stay_two(typed):
@@ -51,5 +51,5 @@ def test_two_page_loads_that_opened_in_one_millisecond_stay_two(typed):
     con = typed({f"session-2026-12-25T01-02-03-456Z_{cid}.jsonl": Recording(cid=cid).records
                  for cid in (CID, other)})
     rows = con.execute("SELECT client_id, page_load_seq FROM sessions").fetchall()
-    assert {cid for cid, _ in rows} == {CID, other}
+    assert {client for client, _ in rows} == {page_load_hash(CID), page_load_hash(other)}
     assert {seq for _, seq in rows} == {1, 2}

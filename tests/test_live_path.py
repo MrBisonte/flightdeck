@@ -22,7 +22,7 @@ import subprocess
 
 import pytest
 
-from helpers import copy_tree, require_tools, run_demo, write_log
+from helpers import copy_tree, page_load_hash, require_tools, run_demo, write_log
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -201,7 +201,7 @@ def test_the_recorders_own_client_id_survives(live_run):
         rows = con.execute(
             "SELECT client_id, has_native_client_id FROM sessions ORDER BY hello_srv"
         ).fetchall()
-    assert rows == [(CID_PUBLIC, True), (CID_LOCAL, True)]
+    assert rows == [(page_load_hash(CID_PUBLIC), True), (page_load_hash(CID_LOCAL), True)]
 
 
 # ---------------------------------------------------------------------------

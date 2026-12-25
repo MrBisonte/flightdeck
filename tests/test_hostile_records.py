@@ -153,3 +153,52 @@ def test_the_schema_reads_every_field_the_game_sends(both):
     read = {name for row in cur.fetchall() for column, value in zip(columns, row)
             for name in [f".{column}", *names(json.loads(value or "null"), f".{column}")]}
     assert not {name for record in template for name in names(record)} - read
+
+
+# --------------------------------------------------------------------------
+# What a stranger's text can reach
+# --------------------------------------------------------------------------
+TEXT = "buy at https://evil.example now"
+
+
+def published_text(con, curated: pathlib.Path) -> dict[str, str]:
+    """Every published relation as one string."""
+    return {path.stem: "\n".join(str(row) for row in con.execute(
+                "SELECT CAST(COLUMNS(*) AS VARCHAR) "
+                f"FROM read_parquet('{path.as_posix()}')").fetchall())
+            for path in sorted(curated.glob("*.parquet"))}
+
+
+def test_a_name_field_cannot_publish_a_sentence(both):
+    records = one_of_each()
+    hello, beat, _, alarm, *_ = records
+    hello |= {"build": TEXT, "cid": TEXT, "ua": TEXT}
+    beat["pulse"] |= {name: TEXT for name in ("state", "mode", "map", "char", "boss")}
+    beat |= {"vis": TEXT}
+    beat["events"][0]["message"] = TEXT
+    alarm["class"] = TEXT
+    con = both([json.dumps(r) for r in [*records, {**beat, "kind": TEXT}]])
+    published = published_text(con, publish(con))
+    assert [name for name, text in published.items() if "evil" in text] == []
+    assert ("state", "withheld") in con.execute(
+        "SELECT field, value FROM unknown_values").fetchall()
+
+
+def test_a_new_name_from_the_game_is_still_named(both):
+    records = one_of_each()
+    records[1]["pulse"]["boss"] = "bone_colossus"
+    con = both([json.dumps(r) for r in records])
+    assert con.execute("SELECT field, value FROM unknown_values").fetchall() \
+        == [("boss", "bone_colossus")]
+
+
+def test_no_published_file_holds_a_page_load_id(both):
+    """The first 8 characters are the code that asks for a deletion, and the whole
+    id lets a sender write into that recording."""
+    con = both([json.dumps(r) for r in one_of_each()])
+    published = published_text(con, publish(con))
+    cids = [cid for cid, in con.execute("SELECT DISTINCT cid FROM raw").fetchall()]
+    assert len(cids) == 2
+    assert [name for name, text in published.items()
+            if any(cid in text or cid[:8] in text for cid in cids)] == []
+    assert con.execute("SELECT count(DISTINCT client_id) FROM sessions").fetchone() == (2,)

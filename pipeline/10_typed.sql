@@ -7,7 +7,7 @@
 --    during it. The fixtures hold 17 hello records across 4 files. Event ids
 --    restart at 1 on every page load, so the file name cannot key anything. The
 --    current sink writes one file per page load, and both kinds load. client_id is
---    the page load's identity, from the recorder's own cid; page_load_seq ranks
+--    the page load's identity, a hash of the recorder's own cid; page_load_seq ranks
 --    those clients by when each one first arrived.
 --
 -- 2. Nothing is dropped. A broken record is written to quarantine with a reason
@@ -59,6 +59,26 @@ CREATE OR REPLACE VIEW ref_origins AS SELECT * FROM read_csv('fixtures/reference
 -- rather than disappearing into a NULL comparison.
 CREATE OR REPLACE MACRO origin_of(href) AS
     coalesce(regexp_extract(href, '^(https?://[^/]+)', 1), '');
+
+-- A name the page sent: a state, a map, an event type. Every one the game has is
+-- a single word, so anything else is text a stranger posted, and the published
+-- files are no place for it. The record stays and unknown_values counts it. The
+-- raw layer holds the text.
+CREATE OR REPLACE MACRO wire_name(sent) AS
+    CASE WHEN regexp_full_match(sent, '[A-Za-z0-9_-]{1,32}') THEN sent
+         WHEN sent IS NOT NULL THEN 'withheld' END;
+
+-- The build id, 0.1.0+5945a17 or 0.1.0+unknown, under the same rule.
+CREATE OR REPLACE MACRO build_name(sent) AS
+    CASE WHEN regexp_full_match(sent, '[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-z]{7}') THEN sent
+         WHEN sent IS NOT NULL THEN 'withheld' END;
+
+-- The identity of a page load, safe to publish. The first 8 characters of the
+-- cid are the code a player quotes to have a recording deleted, and the whole cid
+-- is what lets a sender add to that recording. So the cid stays in the raw layer
+-- and everything after it carries this hash. 32 hex digits are 128 bits, as many
+-- as a UUID has.
+CREATE OR REPLACE MACRO page_load_hash(cid) AS left(sha256(cid), 32);
 
 -- Contract caps, materialized as a table rather than session variables.
 --
@@ -122,10 +142,10 @@ WITH counted AS (
 identified AS (
     SELECT
         *,
-        -- The recorder's own cid when the wire format carries one. Without it
+        -- The hash of the recorder's own cid when the record carries one. Without it
         -- the arrival counter is the only identity available, which is the old
         -- behaviour and the best a record with no cid allows.
-        coalesce(cid, session_id || '#' || CAST(hellos_so_far AS VARCHAR)) AS client_id
+        coalesce(page_load_hash(cid), session_id || '#' || CAST(hellos_so_far AS VARCHAR)) AS client_id
     FROM counted
 ),
 opened AS (
@@ -133,7 +153,14 @@ opened AS (
     FROM identified
 )
 SELECT
-    * EXCLUDE (client_first_srv, hellos_so_far, wire),
+    * EXCLUDE (client_first_srv, hellos_so_far, cid, wire)
+      REPLACE (wire_name(kind) AS kind, wire_name(class) AS class, wire_name(vis) AS vis,
+               wire_name(ua) AS ua,
+               build_name(build) AS build,
+               CASE WHEN pulse IS NOT NULL THEN struct_update(pulse,
+                   state := wire_name(pulse.state), "mode" := wire_name(pulse."mode"),
+                   "map" := wire_name(pulse."map"), "char" := wire_name(pulse."char"),
+                   boss := wire_name(pulse.boss)) END AS pulse),
     -- INTEGER, not the HUGEINT a window function returns by default. A HUGEINT
     -- lands as DOUBLE in Parquet, so every consumer downstream casts it back.
     CAST(dense_rank() OVER (PARTITION BY session_id ORDER BY client_first_srv, client_id)
@@ -272,7 +299,7 @@ WITH carried AS (
     UNION ALL
     SELECT record_id, srv, 'origin', origin_of(href) FROM clean WHERE kind = 'hello'
     UNION ALL
-    SELECT record_id, srv, 'event', coalesce(e.message, '<null>')
+    SELECT record_id, srv, 'event', coalesce(wire_name(e.message), '<null>')
     FROM (SELECT record_id, srv, unnest(events) AS e FROM clean)
     WHERE is_game_event(e.source)
 ),
@@ -407,7 +434,7 @@ FROM clean WHERE kind = 'err';
 CREATE OR REPLACE TABLE spans AS
 SELECT session_id, page_load_seq, client_id, srv, 'alarm_trace' AS origin,
        CAST(NULL AS BIGINT) AS event_id,
-       s.key AS span, s.value.ms AS ms, s.value.msMax AS ms_max,
+       wire_name(s.key) AS span, s.value.ms AS ms, s.value.msMax AS ms_max,
        CAST(frames AS BIGINT) AS frames
 FROM (
     SELECT session_id, page_load_seq, client_id, srv, trace.frames AS frames,
@@ -417,7 +444,7 @@ FROM (
 WHERE isfinite(s.value.ms) AND isfinite(s.value.msMax)
 UNION ALL
 SELECT session_id, page_load_seq, client_id, srv, 'beat_trace' AS origin,
-       event_id, p.span, TRY_CAST(p.ms AS DOUBLE), TRY_CAST(p.ms_max AS DOUBLE), frames
+       event_id, wire_name(p.span), TRY_CAST(p.ms AS DOUBLE), TRY_CAST(p.ms_max AS DOUBLE), frames
 FROM (
     SELECT session_id, page_load_seq, client_id, srv, event_id, frames,
            regexp_extract(

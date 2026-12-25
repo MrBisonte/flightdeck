@@ -7,6 +7,7 @@ imports it by name.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import shutil
@@ -57,6 +58,11 @@ def run_demo(work: pathlib.Path, *args: str) -> None:
 #: The server clock a synthetic recording starts on. After every valid_from in
 #: fixtures/reference, so an as-of join always finds a version.
 FIRST_SRV = 1_788_000_000_000
+
+def page_load_hash(cid: str) -> str:
+    """The client_id the typed layer gives a page load that sent this cid."""
+    return hashlib.sha256(cid.encode()).hexdigest()[:32]
+
 
 #: A session file name as the sink writes it, one file per server process.
 SESSION_FILE = "session-2026-09-01T00-00-00-000Z.jsonl"
