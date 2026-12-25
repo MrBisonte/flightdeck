@@ -29,7 +29,7 @@ unconfirmed, so the next job copies it again and replaces its rows.
 | `python scripts/recordings.py fetch` | Copies each closed recording that has no copy |
 | `python scripts/recordings.py delete CODE` | Removes the recording with this code from the store, and blocks the code |
 | `python scripts/recordings.py pull warehouse/store` | Copies the public store to this computer. `./demo.sh build` then reads it |
-| `python scripts/recordings.py import DIR --ids FILE` | Adds the page loads that FILE names from the local logs in DIR |
+| `python scripts/recordings.py import DIR --ids FILE` | Adds the page loads that FILE names from the local logs in DIR. It refuses one that `fixtures/raw` holds |
 
 `--store DIR`, before the command, uses a local folder in place of the Releases.
 Without it, the commands need `gh` and its login.
@@ -53,6 +53,9 @@ The player gives the code from the notice, which is 8 characters.
 | More than one | All of them go. The player asked for the code, and a random code does not repeat by chance | 0 |
 | None | The code is blocked, so a recording that still waits on the server is never stored | 3 |
 
+Nobody sends a code for a recording that is harmful. For that one, give `delete` its
+`page_load`, the 32 hex digits in the store. It then blocks the code of that recording.
+
 A blocked code is one row in `deleted.parquet`. It holds the tag of the code, which
 nobody can turn back into the code without the key. The fetch does not store a
 recording with a blocked code. It does confirm it, so the server deletes the file
@@ -75,10 +78,11 @@ is one record.
 | `line_no` | INTEGER | The order of the record in its file |
 | `wire` | VARCHAR | The record, built again as JSON |
 
-`last_fetch.parquet` has one row: `last_success_at`, `recordings_copied` and
-`recordings_refused`. A run writes it only when every recording got an answer. The
-raw layer reads it as the relation `fetch_status`. All three columns are NULL in a
-build without a store.
+`last_fetch.parquet` has one row: `last_success_at`, `recordings_copied`,
+`recordings_refused` and `running_since`. A run writes it only when every recording got
+an answer. The raw layer reads the first three as the relation `fetch_status`. They are
+NULL in a build without a store. `running_since` starts again after three days without
+a run that succeeded.
 
 ### What a record keeps
 
@@ -109,12 +113,15 @@ except `client_id` and the columns that hold an error message or a stack.
 The job goes on with the others, prints the reason, and shows a warning on the run.
 
 ```
-  last write            day 25                       day 30
+  first refusal         day 25                       then
   |---------------------|----------------------------|
-  refused on each run   confirmed, not stored        the server deletes it
+  refused on each run   confirmed, not stored        the server deletes it, 30 days
+                                                     after its last write
 ```
 
-You have 25 days to correct a wrong refusal. From then on, the job confirms the file
+You have 25 days to correct a wrong refusal. They count from the last write or from
+`running_since`, whichever is later. So the first run lets nothing go, and neither does
+the first run after an outage. From day 25 on, the job confirms the file
 without a copy and says how many it let go. Without this, refused files would fill
 the server, which holds 2000 page load files at most.
 
