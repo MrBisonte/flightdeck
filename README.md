@@ -98,7 +98,7 @@ that throttling does not explain.
 | Path | Content |
 |---|---|
 | `contracts/flight_log.yml` | The data contract: enums, caps, required fields |
-| `contracts/wire_schema.jsonl` | One record of each kind. Fixes the column set |
+| `contracts/wire_schema.jsonl` | One full record of each kind. A test checks that the raw layer names every field in it |
 | `fixtures/raw/` | Four real sessions, sanitized |
 | `fixtures/reference/` | The documented domain as CSV, the second source, plus the origins a capture may keep |
 | `pipeline/` | The seven pipeline steps, in order |

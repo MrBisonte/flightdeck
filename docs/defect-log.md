@@ -4,19 +4,19 @@ Every defect found while building this repository: what broke, why, and what
 fixed it.
 
 The log exists because a pipeline that finds problems in
-data has to account for the problems in its own build. This log lists twenty-one
+data has to account for the problems in its own build. This log lists twenty-six
 defects. All of them are closed.
 
 ## Summary
 
 | Severity | Count | Meaning |
 |---|---|---|
-| High | 13 | Would reach a user, break a run, or disclose information |
-| Medium | 8 | Caught inside the build, or degrades quality without breaking it |
+| High | 17 | Would reach a user, break a run, or disclose information |
+| Medium | 9 | Caught inside the build, or degrades quality without breaking it |
 
 | Category | Count |
 |---|---|
-| Data contract and schema | 9 |
+| Data contract and schema | 14 |
 | Tooling and gates | 8 |
 | Build and packaging | 2 |
 | Process | 2 |
@@ -32,14 +32,14 @@ The table shows which control earned its place.
 | Live run | 6 | DEF-08, DEF-09, DEF-13, DEF-14, DEF-16, DEF-20 |
 | CI | 2 | DEF-05, DEF-06 |
 | Manual check | 2 | DEF-07, DEF-12 |
-| Peer review | 1 | DEF-10 |
+| Peer or code review | 6 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26 |
 | Audit against the game source | 4 | DEF-17, DEF-18, DEF-19, DEF-21 |
 
 ```
    tests + gates   ->  6 defects   found before anything ran end to end
    CI              ->  2 defects   found on a clean machine, not this one
    live run        ->  6 defects   found only by running the real path
-   review          ->  1 defect    found only by a second reader
+   review          ->  6 defects   found only by a second reader
    source audit    ->  4 defects   found only by reading the game's own code
 ```
 
@@ -342,9 +342,69 @@ stops being true.
 | **Found by** | Audit against the game source |
 | **Fixed in** | `81ad9ae` |
 
+### DEF-22. A wrong page clock removed every kill
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | A run on a page clock 5 s slow kept a counter of 7 and showed 0 kill events. Its boss defeat read as `unresolved` |
+| **Root cause** | An event carries the page clock. The join to a run compared it with `srv` and allowed 1.5 s |
+| **Resolution** | `events.arrived_ts` moves each event to the server clock, by `srv - wall` of the record that carried it |
+| **Found by** | Code review |
+| **Fixed in** | `6f829da` |
+
+### DEF-23. A retry of the crow king read as a broken counter
+
+| Field | Detail |
+|---|---|
+| **Severity** | Medium |
+| **Category** | Data contract and schema |
+| **Symptom** | The counter said 12 and the log held 2 crows |
+| **Root cause** | A retry puts the counter back to the 10 kills that called the boss. They belong to the run before |
+| **Resolution** | A run that opens on the boss entrance counts from its own first value |
+| **Found by** | Code review |
+| **Fixed in** | `6b5902f` |
+
+### DEF-24. The published page load id was the code that deletes a recording
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | `sessions`, `fact_run` and four more files carried the whole `cid` |
+| **Root cause** | The first 8 characters of the `cid` are the code a player quotes to have a recording deleted. `client_id` was the `cid` |
+| **Resolution** | `client_id` is a hash of the `cid`. The `cid` stays in the raw layer, which nobody publishes |
+| **Found by** | Code review |
+| **Fixed in** | `964db8c` |
+
+### DEF-25. One malformed record stopped the whole build
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | One event with text in its `id` ended the build |
+| **Root cause** | The game server takes a record from anyone. The reader inferred each type from the data, and later steps cast without a fallback |
+| **Resolution** | The raw layer reads each line under one fixed schema. A value of the wrong type reads as NULL in that record only. `tests/test_hostile_records.py` puts eleven bad values in every place of every record kind |
+| **Found by** | Code review |
+| **Fixed in** | `3e157e0` |
+
+### DEF-26. A name field published any text
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | A state or a build could hold a sentence, and the site showed it |
+| **Root cause** | The published files copied each name as sent |
+| **Resolution** | A name with a space, a slash or another such character becomes `withheld`. `unknown_values` still counts it. An error message is free text, and it still publishes |
+| **Found by** | Code review |
+| **Fixed in** | `964db8c` |
+
 ## What the log says
 
-Four patterns come out of twenty-one entries.
+Four patterns come out of twenty-six entries.
 
 1. **Controls that always pass are invisible.** DEF-03, DEF-11 and DEF-15 all
    produced a green result over a check that tested less than it claimed. Each
@@ -353,8 +413,8 @@ Four patterns come out of twenty-one entries.
    suite and appeared within minutes of a live capture. DEF-14 needed the path
    run twice, from two directories. DEF-16 needed two browsers at once, which
    no fixture and no test had ever arranged.
-3. **Some defects need a second reader.** DEF-10 passed every automated gate.
-   Review caught it.
+3. **Some defects need a second reader.** DEF-10 and DEF-22 to DEF-26 passed
+   every automated gate. Review caught them.
 4. **A difference between two sources does not name the guilty one.** DEF-17
    blamed the game for a counter that was right. The two numbers counted
    different things. DEF-18 and DEF-19 have the same cause: an event read by its

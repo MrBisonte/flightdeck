@@ -131,6 +131,9 @@ caps:
 invariants:
   # reason is the value quarantine carries for a record that breaks the rule.
   #
+  # The raw layer reads a value of the wrong type as NULL. So a required field
+  # that holds one is a missing field, and a line that is not JSON has no srv.
+  #
   # srv is stamped by the server on arrival, so it is the only clock the page
   # cannot influence.
   #

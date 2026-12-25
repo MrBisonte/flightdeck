@@ -80,7 +80,7 @@ The pipeline reads it.
 
 ```mermaid
 flowchart LR
-  log[("session file")] -->|"read_json<br/>JSONL, pull"| pipe["pipeline"]
+  log[("session file")] -->|"read_ndjson_objects<br/>JSONL, pull"| pipe["pipeline"]
   pipe -->|"COPY<br/>Parquet, push"| site["this site"]
   site ==>|"HTTPS GET<br/>Parquet, pull"| reader["your browser tab"]
 ```

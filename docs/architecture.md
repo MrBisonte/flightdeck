@@ -75,7 +75,7 @@ flowchart LR
 
   rec ==>|"HTTP POST, fetch<br/>beat, push"| sink
   rec ==>|"HTTP POST, sendBeacon<br/>alarm, err, bye, push"| sink
-  log -->|"read_json<br/>JSONL, pull"| raw
+  log -->|"read_ndjson_objects<br/>JSONL, pull"| raw
   ref[("reference CSV")] -->|"read_csv<br/>CSV, pull"| typed
   pub ==>|"libpq, TCP 55432<br/>rows, push"| pg
   pub -->|"read_parquet, stdout<br/>OTLP and CloudEvents, pull"| ph
@@ -195,7 +195,7 @@ The pipeline builds the real key in two ways:
 
 | Wire format | Key source | Field `has_native_client_id` |
 |---|---|---|
-| New | `cid`, minted by the recorder | `true` |
+| New | A hash of `cid`, which the recorder mints. The `cid` stays in the raw layer | `true` |
 | Old | Count of `hello` records in the file | `false` |
 
 The fixtures use the old format and live captures use the new one. The pipeline
@@ -325,7 +325,7 @@ code that moves the data. This table names the mechanism it uses.
 | Edge | Mechanism |
 |---|---|
 | session file to `fixtures/raw` | `sanitize_flightlog.py` reads and writes local files. No network |
-| `fixtures/raw` to `warehouse/raw` | DuckDB `read_json`, then `COPY` to Parquet, in one process |
+| `fixtures/raw` to `warehouse/raw` | DuckDB `read_ndjson_objects`, then `COPY` to Parquet, in one process |
 | `fixtures/reference` to the entities | DuckDB `read_csv`, in the same process |
 | raw to entities to views to gold | DuckDB SQL over one database file. Nothing crosses a socket |
 | gold to `warehouse/curated` | `COPY` to local disk, Parquet, ZSTD |

@@ -49,8 +49,8 @@ each one uses, so the arrows here carry no notation.
 |---|---|---|---|---|---|
 | 1 | The recorder posts a batch | HTTP POST, `fetch` or `sendBeacon`, push | game state | HTTP body | At most 1,000,000 bytes per body |
 | 2 | The sink appends one JSON object per line | local file append, push | HTTP body | `fixtures/raw/*.jsonl` | The sink stamps `srv` on arrival |
-| 3 | `00_raw.sql` reads the JSONL under a fixed column set | DuckDB `read_json`, in process, pull | JSONL, `wire_schema.jsonl` | `warehouse/raw/**/*.parquet` | One record of each kind fixes the columns |
-| 4 | `10_typed.sql` builds `landed` | DuckDB SQL, in process | `raw` | `landed` view | `client_id` is the recorder's `cid`, and `page_load_seq` ranks each client by its first arrival |
+| 3 | `00_raw.sql` reads each line under one fixed schema | DuckDB `read_ndjson_objects`, in process, pull | JSONL | `warehouse/raw/**/*.parquet` | A value of the wrong type reads as NULL in that record only. The column `wire` keeps the line as it arrived |
+| 4 | `10_typed.sql` builds `landed` | DuckDB SQL, in process | `raw` | `landed` view | `client_id` is a hash of the recorder's `cid`, a name with other characters becomes `withheld`, and `page_load_seq` ranks each client by its first arrival |
 | 5 | `10_typed.sql` writes `quarantine` | DuckDB SQL, in process | `landed` | `quarantine` table | Six contract rules, each with a reason. One row per broken record |
 | 6 | `10_typed.sql` defines `clean` | DuckDB SQL, in process | `landed`, `quarantine` | `clean` view | `clean` is `landed` minus `quarantine` |
 | 7 | `10_typed.sql` unnests `clean` into eight entities | DuckDB SQL, in process | `clean` | 8 tables | Four nested columns flatten into child rows |
@@ -165,16 +165,16 @@ none. The table below groups the warehouse columns by that unit.
 
 | Unit | Columns | Type | Observed range | Source |
 |---|---|---|---|---|
-| Epoch milliseconds | `srv`, `wall`, `hello_srv`, `hello_wall`, `bye_srv`, `last_srv`, `prev_srv`, `drained_srv`, `events.timestamp` | BIGINT | 1788101912791 to 1788122382071 | Contract `units`. `srv / 1000` reads as 2026-08-30 22:39 UTC |
+| Epoch milliseconds | `srv`, `wall`, `hello_srv`, `hello_wall`, `bye_srv`, `last_srv`, `prev_srv`, `drained_srv`, `events.timestamp`, `events.arrived_ts` | BIGINT | 1788101912791 to 1788122382071 | Contract `units`. `srv / 1000` reads as 2026-08-30 22:39 UTC |
 | Milliseconds since page load | `perf`, `pulses.lastTs` | BIGINT | `perf` 1072 to 17424492 | Contract `units` |
 | Milliseconds | `spans.ms`, `spans.ms_max` | DOUBLE | 0.0025 to 6.1 | Contract `units` |
-| Seconds of simulation time | `pulses.t`, `blockers.frozen`, `blockers.dashing` | mixed | not measured | Contract `units` |
+| Seconds of simulation time | `pulses.t`, `blockers.frozen`, `blockers.dashing` | DOUBLE | not measured | Contract `units` |
 | Seconds | `duration_s`, `gap_s`, `s_since_previous` | DOUBLE | 0.0 to 17424.0 | The suffix, and a division by 1000 in the SQL |
-| Pixels | `blockers.x`, `blockers.y` | BIGINT | not measured | Contract `units` |
-| Count | `beats`, `alarms`, `errors`, `event_count`, `trace_frames`, `spans.frames`, `held_key_count`, `hp`, `kills`, `crows`, `skels`, `soldiers`, `arrows`, `pulses.held`, `beats.raf` | BIGINT | see 3.3 | Contract `units` for wire fields, the SQL for the rest |
+| Pixels | `blockers.x`, `blockers.y` | DOUBLE | not measured | Contract `units` |
+| Count | `beats`, `alarms`, `errors`, `event_count`, `trace_frames`, `spans.frames`, `held_key_count`, `hp`, `kills`, `crows`, `skels`, `soldiers`, `arrows`, `pulses.held`, `beats.raf` | BIGINT or INTEGER | see 3.3 | Contract `units` for wire fields, the SQL for the rest |
 | Ordinal | `page_load_seq` | INTEGER | 1 to 6 | Contract invariant `file_opens_with_hello` |
 | Ordinal | `events.id`, `spans.event_id` | BIGINT | 1 to 845 | Restarts at 1 on each page load |
-| Ratio | `dpr` | BIGINT | 1 to 1 | Device pixel ratio |
+| Ratio | `dpr` | DOUBLE | 1 to 1 | Device pixel ratio |
 
 ### 3.3 Caps and observed maxima
 
@@ -199,7 +199,7 @@ not constraints.
 | Column | Max length | Example value |
 |---|---|---|
 | `session_id` | 24 | `2026-08-30T14-58-28-391Z` |
-| `client_id` | 26 | `2026-08-30T14-58-28-391Z#1` |
+| `client_id` | 32 | `2026-08-30T14-58-28-391Z#1`, or 32 hex digits |
 | `href` | 17 | `http://localhost/` |
 | `sessions.origin` | 16 | `http://localhost` |
 | `ua` | 6 | `Chrome` |
@@ -263,7 +263,7 @@ erDiagram
         bigint srv PK "arrival, epoch ms"
         varchar kind PK "record kind"
         integer page_load_seq "1 or more"
-        varchar client_id "cid, or session_id#seq"
+        varchar client_id "hash of cid, or session_id#seq"
     }
     QUARANTINE {
         varchar session_id PK
@@ -294,7 +294,7 @@ erDiagram
         varchar origin_kind "enum, 4"
         boolean origin_may_publish "the reference decision"
         varchar ua
-        bigint dpr "ratio"
+        double dpr "ratio"
         varchar build "the game build, NULL before it existed"
         integer notice "the notice version, NULL before it existed"
         bigint beats "count"
@@ -312,7 +312,7 @@ erDiagram
         date session_date
         bigint wall "epoch ms, page clock"
         bigint perf "ms since page load"
-        bigint raf "unknown origin"
+        integer raf "unknown origin"
         varchar vis "visible or hidden"
         bigint event_count "count, cap 400"
     }
@@ -331,13 +331,13 @@ erDiagram
         double t "unknown"
         bigint lastTs "unknown"
         boolean live
-        bigint held "unknown, clamps at 100000"
+        integer held "unknown, clamps at 100000"
         bigint hp "count"
         bigint kills "count"
-        bigint crows "count"
-        bigint skels "count"
-        bigint soldiers "count"
-        bigint arrows "count"
+        integer crows "count"
+        integer skels "count"
+        integer soldiers "count"
+        integer arrows "count"
     }
     EVENTS {
         varchar session_id PK,FK
@@ -347,7 +347,8 @@ erDiagram
         bigint drained_srv "epoch ms, the record that carried it"
         varchar drained_by "hello, beat, alarm, err or bye"
         varchar level "enum"
-        bigint timestamp "epoch ms"
+        bigint timestamp "epoch ms, page clock"
+        bigint arrived_ts "epoch ms, the same moment on the server clock"
         varchar source "who logged it"
         varchar message "max 74 observed"
         varchar code "nullable"
@@ -361,7 +362,7 @@ erDiagram
         bigint perf "ms since page load"
         varchar class "enum, 3"
         varchar trace_level "enum, 3"
-        bigint trace_frames "count, cap 120"
+        integer trace_frames "count, cap 120"
     }
     BLOCKERS {
         varchar session_id PK,FK
@@ -369,8 +370,8 @@ erDiagram
         bigint srv PK,FK "epoch ms"
         varchar client_id FK
         varchar class "enum, 3"
-        bigint frozen "unknown"
-        bigint dashing "unknown"
+        double frozen "unknown"
+        double dashing "unknown"
         boolean charging
         boolean buried
         boolean snipeKeyHeld
