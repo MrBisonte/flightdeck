@@ -1,7 +1,8 @@
 -- Raw layer: land the flight logs as Hive partitioned Parquet, unaltered.
 --
 -- wire is the line as the sink wrote it, so a field nobody listed here is still
--- on disk. The other columns are that line read under one fixed schema, plus the
+-- on disk. A line from the recording store is the exception: scripts/recordings.py
+-- built it again without such fields. The other columns are that line read under one fixed schema, plus the
 -- partition keys and record_id, a number per record. The wire gives a record no
 -- identity of its own, and the contract has to say which records it holds back.
 -- The number follows srv. Two records of one millisecond follow wall and perf,
@@ -55,27 +56,54 @@ CREATE OR REPLACE MACRO read_wire(line) AS TRY_CAST(line AS STRUCT(
             fill DOUBLE, stroke DOUBLE, px DOUBLE))),
     msg VARCHAR, stack VARCHAR));
 
+-- The recording store, the second source of play. scripts/recordings.py writes it
+-- and docs/recordings.md describes it. demo.sh sets store_recordings only when the
+-- files are there. Without the variable this view has no rows, so a build with no
+-- store and no network reads the fixtures alone.
+--
+-- query() picks the source, because read_parquet fails on a path with no file.
+CREATE OR REPLACE VIEW stored_lines AS
+SELECT * FROM query(CASE WHEN getvariable('store_recordings') IS NULL
+    THEN 'SELECT CAST(NULL AS VARCHAR) AS session_id, CAST(NULL AS JSON) AS line WHERE false'
+    ELSE 'SELECT session_id, CAST(wire AS JSON) AS line
+          FROM read_parquet(getvariable(''store_recordings''))' END);
+
+-- When the copy from the game server last succeeded, always one row. NULL means
+-- that this build read no store. A table, so it outlives the variable.
+CREATE OR REPLACE TABLE fetch_status AS
+SELECT * FROM query(CASE WHEN getvariable('store_last_fetch') IS NULL
+    THEN 'SELECT CAST(NULL AS TIMESTAMPTZ) AS last_success_at,
+                 CAST(NULL AS INTEGER) AS recordings_copied,
+                 CAST(NULL AS INTEGER) AS recordings_refused'
+    ELSE 'SELECT last_success_at, recordings_copied, recordings_refused
+          FROM read_parquet(getvariable(''store_last_fetch''))' END);
+
 CREATE OR REPLACE VIEW raw_landed AS
 WITH lines AS (
-    -- ignore_errors keeps a line that is not JSON as a NULL. A machine that stops
-    -- in the middle of a write leaves one. It has no srv, so quarantine names it.
-    SELECT filename, json AS line
-    FROM read_ndjson_objects(getvariable('raw_glob'), filename = true,
-                             ignore_errors = true, maximum_object_size = 20000000)
-),
-parsed AS (
-    SELECT filename, CAST(line AS VARCHAR) AS wire, unnest(read_wire(line))
-    FROM lines
-)
-SELECT
     -- Session identity is the time in the file name. The sink has written two
     -- kinds of name: session-<ISO>.jsonl holds every page load of one server
     -- process, and session-<ISO>_<cid>.jsonl holds one page load. The id stops
     -- before the cid in both, because the records carry the cid themselves.
-    regexp_extract(filename,
-                   'session-([0-9TZ:.-]+)(?:_[0-9A-Za-z-]{8,64})?\.jsonl$', 1) AS session_id,
+    --
+    -- ignore_errors keeps a line that is not JSON as a NULL. A machine that stops
+    -- in the middle of a write leaves one. It has no srv, so quarantine names it.
+    SELECT regexp_extract(filename,
+                          'session-([0-9TZ:.-]+)(?:_[0-9A-Za-z-]{8,64})?\.jsonl$', 1)
+               AS session_id,
+           json AS line
+    FROM read_ndjson_objects(getvariable('raw_glob'), filename = true,
+                             ignore_errors = true, maximum_object_size = 20000000)
+    UNION ALL
+    SELECT session_id, line FROM stored_lines
+),
+parsed AS (
+    SELECT session_id, CAST(line AS VARCHAR) AS wire, unnest(read_wire(line))
+    FROM lines
+)
+SELECT
+    session_id,
     CAST(srv_time(srv) AS DATE)                                  AS session_date,
-    * EXCLUDE (filename)
+    * EXCLUDE (session_id)
       REPLACE (CAST(srv AS BIGINT) AS srv, CAST(wall AS BIGINT) AS wall,
                CAST(perf AS BIGINT) AS perf)
 FROM parsed;

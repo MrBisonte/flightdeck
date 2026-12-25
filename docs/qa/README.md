@@ -38,7 +38,7 @@ count still agrees.
 ## Both inputs
 
 `./demo.sh build` reads the four committed captures. `./demo.sh --live DIR`
-reads the newest capture in `DIR`, through the sanitizer. The second path has
+reads every capture in `DIR`, through the sanitizer. The second path has
 its own defects in the log, so it earns its own evidence.
 
 Run it from a copy of the tree, not from the repository, because `--live`
@@ -48,9 +48,9 @@ replaces the warehouse the site reads:
 mkdir -p /tmp/livecheck && cd /tmp/livecheck
 cp -r <repo>/{pipeline,contracts,scripts,fixtures,tests,docs} . && cp <repo>/{demo.sh,README.md,docker-compose.yml} .
 mkdir -p site && cp -r <repo>/site/src site/
-mkdir -p warehouse captures && cp <repo>/fixtures/raw/*.jsonl captures/
+mkdir -p warehouse captures && cp <repo>/fixtures/raw/session-2026-09-17*.jsonl captures/
 bash ./demo.sh --live captures all
-python scripts/qa_evidence.py --out docs/qa/e2e-evidence-live.csv --raw-glob warehouse/live/<the capture demo.sh picked>
+python scripts/qa_evidence.py --out docs/qa/e2e-evidence-live.csv --raw-glob 'warehouse/live/*.jsonl'
 ```
 
 `--raw-glob` matters. `raw_landed` wraps a DuckDB variable that `demo.sh` sets,
@@ -59,7 +59,7 @@ relation reports the capture.
 
 The two runs agree where they should and differ where the input differs:
 
-| Relation | Fixtures, 4 captures | Live, newest capture |
+| Relation | Fixtures, 4 captures | Live, 1 capture |
 |---|---|---|
 | `landed` | 1546 | 286 |
 | `clean` | 1545 | 286 |

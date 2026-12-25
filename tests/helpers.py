@@ -26,6 +26,27 @@ def write_log(path: pathlib.Path, records: list[dict]) -> None:
             fh.write(json.dumps(rec) + "\n")
 
 
+def write_store(folder: pathlib.Path, sessions: dict[str, list[dict]]) -> None:
+    """Write a recording store with these sessions, in the format of
+    docs/recordings.md. A session may hold the records of several page loads."""
+    import duckdb
+
+    folder.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute("CREATE TABLE rows (session_id VARCHAR, page_load VARCHAR, code_tag VARCHAR, "
+                "line_no INTEGER, wire VARCHAR)")
+    for session_id, records in sessions.items():
+        con.executemany("INSERT INTO rows VALUES (?, ?, 'tag', ?, ?)", [
+            (session_id, page_load_hash(r["cid"]), i,
+             json.dumps({**r, "cid": page_load_hash(r["cid"])}))
+            for i, r in enumerate(records, 1)])
+    for month, in con.execute("SELECT DISTINCT left(session_id, 7) FROM rows").fetchall():
+        target = (folder / f"recordings-{month}.parquet").as_posix()
+        con.execute(f"COPY (SELECT * FROM rows WHERE left(session_id, 7) = '{month}' "
+                    f"ORDER BY session_id, line_no) TO '{target}' (FORMAT PARQUET)")
+    con.close()
+
+
 def require_tools() -> None:
     """Skip, with the reason, when demo.sh cannot run on this machine."""
     for tool in ("duckdb", "bash"):
@@ -45,7 +66,7 @@ def copy_tree(work: pathlib.Path, names: tuple[str, ...]) -> pathlib.Path:
     return work
 
 
-def run_demo(work: pathlib.Path, *args: str) -> None:
+def run_demo(work: pathlib.Path, *args: str) -> str:
     """Run demo.sh in work. A failure fails the test with demo.sh's own output."""
     done = subprocess.run(
         ["bash", "./demo.sh", *args],
@@ -53,6 +74,7 @@ def run_demo(work: pathlib.Path, *args: str) -> None:
         encoding="utf-8", errors="replace",
     )
     assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
 
 
 #: The server clock a synthetic recording starts on. After every valid_from in
@@ -133,8 +155,11 @@ class Recording:
 
 
 def build_warehouse(work: pathlib.Path, files: dict[str, list[dict]],
-                    layers: tuple[str, ...] = LAYERS):
+                    layers: tuple[str, ...] = LAYERS,
+                    store_recordings: str | None = None):
     """Run the real pipeline SQL over files, in memory. Returns the connection.
+
+    store_recordings is the glob of a recording store, as demo.sh sets it.
 
     The SQL reads fixtures/, contracts/ and warehouse/ by relative path, so the
     caller has to make work the current directory first.
@@ -148,6 +173,8 @@ def build_warehouse(work: pathlib.Path, files: dict[str, list[dict]],
         write_log(work / "source" / name, records)
     con = duckdb.connect()
     con.execute("SET variable raw_glob = 'source/*.jsonl'")
+    if store_recordings:
+        con.execute(f"SET variable store_recordings = '{store_recordings}'")
     for layer in layers:
         con.execute((ROOT / "pipeline" / layer).read_text(encoding="utf-8"))
     return con
