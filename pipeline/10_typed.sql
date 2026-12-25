@@ -73,6 +73,18 @@ CREATE OR REPLACE MACRO build_name(sent) AS
     CASE WHEN regexp_full_match(sent, '[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-z]{7}') THEN sent
          WHEN sent IS NOT NULL THEN 'withheld' END;
 
+-- A trace summary is an event of the source trace: `120 frames` as the message, and
+-- one line of text per frame section in data.rows. spans reads both through these
+-- two macros. scripts/recording_rows.py uses them too, to build the text again for
+-- the public store, so the store keeps what spans reads and nothing else.
+CREATE OR REPLACE MACRO trace_frames(message) AS
+    TRY_CAST(regexp_extract(message, '^(\d+) frames', 1) AS INTEGER);
+CREATE OR REPLACE MACRO trace_row(row_text) AS
+    regexp_extract(
+        row_text,
+        '^(\w+)\s+([0-9.]+)ms\s+max\s+([0-9.]+)\s+(\d+) fill\s+(\d+) img\s+([0-9.]+)Mpx',
+        ['span', 'ms', 'ms_max', 'fill', 'img', 'mpx']);
+
 -- The identity of a page load, safe to publish. The first 8 characters of the
 -- cid are the code a player quotes to have a recording deleted, and the whole cid
 -- is what lets a sender add to that recording. So the cid stays in the raw layer
@@ -447,14 +459,10 @@ SELECT session_id, page_load_seq, client_id, srv, 'beat_trace' AS origin,
        event_id, wire_name(p.span), TRY_CAST(p.ms AS DOUBLE), TRY_CAST(p.ms_max AS DOUBLE), frames
 FROM (
     SELECT session_id, page_load_seq, client_id, srv, event_id, frames,
-           regexp_extract(
-               row_text,
-               '^(\w+)\s+([0-9.]+)ms\s+max\s+([0-9.]+)\s+(\d+) fill\s+(\d+) img\s+([0-9.]+)Mpx',
-               ['span', 'ms', 'ms_max', 'fill', 'img', 'mpx']
-           ) AS p
+           trace_row(row_text) AS p
     FROM (
         SELECT session_id, page_load_seq, client_id, srv, event_id,
-               TRY_CAST(regexp_extract(message, '^(\d+) frames', 1) AS INTEGER) AS frames,
+               trace_frames(message) AS frames,
                unnest(from_json(row_json, '["VARCHAR"]')) AS row_text
         FROM (
             SELECT session_id, page_load_seq, client_id, srv, CAST(e.id AS BIGINT) AS event_id,

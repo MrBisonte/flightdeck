@@ -103,6 +103,74 @@ def test_a_message_and_a_stack_are_withheld_even_as_one_word(rows):
     assert wires(found)[3]["msg"] == "withheld"
 
 
+@pytest.mark.parametrize("href, kept", [
+    ("https://mrbisonte.github.io/crow-archer/?rec=1&name=alex", "https://mrbisonte.github.io/"),
+    ("https://crow-archer.fly.dev", "https://crow-archer.fly.dev/"),
+    ("http://localhost:8090/x", "http://localhost/"),
+    ("http://127.0.0.1:8082/", "http://localhost/"),
+    ("http://192.168.1.50:5173/alex", "http://masked.invalid/"),
+    ("https://mrbisonte.github.io.evil.example/", "http://masked.invalid/"),
+    ("https://alex@mrbisonte.github.io/", "http://masked.invalid/"),
+    ("see https://mrbisonte.github.io/", "withheld"), ("", "withheld"), (None, None)])
+def test_an_origin_survives_only_when_the_reference_publishes_it(rows, href, kept):
+    records = full_recording()
+    records[0]["href"] = href
+    assert wires(rows(records)[0])[0]["href"] == kept
+
+
+def with_data(source: str, message: str, data) -> list[dict]:
+    """A recording whose one event carries this."""
+    recording = Recording(cid=CID, notice=1)
+    event = recording.event(message, source=source)
+    recording.beat({**event, "data": data})
+    return recording.records
+
+
+def event_of(rows, *args) -> dict:
+    return wires(rows(with_data(*args))[0])[1]["events"][0]
+
+
+def test_an_event_keeps_its_kind_when_it_is_a_name(rows):
+    assert event_of(rows, "EventBus", "ULTIMATE_FIRED", {"kind": "rain"})["data"] == {"kind": "rain"}
+    assert event_of(rows, "EventBus", "ULTIMATE_FIRED", {"kind": TEXT})["data"] \
+        == {"kind": "withheld"}
+
+
+ROW = "sim        0.05ms   max 0.70     3 fill    2 img   0.01Mpx"
+
+
+def test_a_trace_keeps_its_frames_and_the_numbers_of_each_row(rows):
+    event = event_of(rows, "trace", "120 frames", {"rows": [ROW, TEXT, ROW + " " + TEXT]})
+    assert event["message"] == "120 frames"
+    assert event["data"] == {"rows": ["sim 0.05ms max 0.7 3 fill 2 img 0.01Mpx"] * 2}
+
+
+@pytest.mark.parametrize("row", [
+    TEXT, 7, None, {"a": TEXT}, ROW.replace("0.05", "0.0.5"), ROW.replace("0.05", "9" * 400),
+    ROW.replace("3 fill", "9" * 40 + " fill")])
+def test_a_trace_row_that_does_not_parse_is_dropped(rows, row):
+    assert event_of(rows, "trace", "120 frames", {"rows": [row, ROW]})["data"]["rows"] \
+        == ["sim 0.05ms max 0.7 3 fill 2 img 0.01Mpx"]
+
+
+@pytest.mark.parametrize("message, kept", [
+    ("1 frames", "1 frames"), ("120 frames, " + TEXT, "120 frames"), (TEXT, "withheld"),
+    ("alex", "withheld"), ("9" * 40 + " frames", "withheld")])
+def test_a_trace_message_keeps_only_its_number(rows, message, kept):
+    assert event_of(rows, "trace", message, {})["message"] == kept
+
+
+@pytest.mark.parametrize("data", [TEXT, 7, [TEXT], None, {"rows": TEXT}, {"rows": {"a": TEXT}}])
+def test_data_of_another_shape_leaves_no_text(rows, data):
+    assert not event_of(rows, "trace", "120 frames", data)["data"]
+
+
+def test_rows_of_another_source_and_other_keys_are_dropped(rows):
+    found, safe = rows(with_data("window", "x", {"rows": [ROW], "file": "alex", TEXT: 1}))
+    assert wires(found)[1]["events"][0]["data"] == {}
+    assert safe.unread_fields == {"events.data.file"}
+
+
 def test_a_full_user_agent_becomes_its_family(rows):
     records = full_recording()
     records[0]["ua"] = "Mozilla/5.0 (Windows NT 10.0) Chrome/141.0 Safari/537.36 Edg/141.0"

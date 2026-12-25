@@ -9,6 +9,12 @@ pipeline/00_raw.sql and built again, value by value, by the rule of its type:
     number, boolean   kept. Infinity and NaN are no JSON and become null
     free form object  emptied
 
+`href` keeps its origin when fixtures/reference/origins.csv lets it publish, and
+never a path or a query.
+`events.data` is a free form object with two parts the pipeline reads, so those two
+stay: `kind`, as a name, and the `rows` of a trace, each built again from its span
+and its numbers.
+
 The rebuild walks the type that read_wire returns. A field that the raw layer
 gains later is therefore covered on the day it is added, by the strict rule.
 
@@ -26,7 +32,8 @@ import re
 
 import duckdb
 
-from sanitize_flightlog import BROWSER_FAMILIES, KNOWN_FAMILIES
+from sanitize_flightlog import (BROWSER_FAMILIES, KNOWN_FAMILIES, MASK, listed_origins,
+                                public_stand_ins)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -36,7 +43,8 @@ STORE_COLUMNS = ("session_id", "page_load", "code_tag", "line_no", "wire")
 #: The macros the rebuild uses, by the pipeline file that defines them.
 MACROS = {
     "00_raw.sql": {"read_wire"},
-    "10_typed.sql": {"wire_name", "build_name", "page_load_hash", "is_game_event"},
+    "10_typed.sql": {"wire_name", "build_name", "page_load_hash", "is_game_event",
+                     "origin_of", "trace_frames", "trace_row"},
 }
 
 #: How many leading characters of a cid make the code a player quotes.
@@ -161,12 +169,23 @@ def _family(value: str) -> str:
             f"{tokens} ELSE 'Other' END")
 
 
+def _origin(value: str) -> str:
+    """The origin alone, in the form the reference allows in public. An origin that no
+    row names gets the reference's mask, as in the sanitizer."""
+    public = public_stand_ins()
+    known = " ".join(f"WHEN '{origin}' THEN '{public[origin] + '/' if origin in public else 'withheld'}'"
+                     for origin in sorted(listed_origins()))
+    return (f"CASE WHEN {value} IS NULL THEN NULL ELSE CASE origin_of({value}) "
+            f"WHEN '' THEN 'withheld' {known} ELSE '{MASK}/' END END")
+
+
 #: The fields with a rule of their own. A message and a stack are free text even
 #: when they are one word.
 FIELD_RULES = {
     "cid": lambda value: f"page_load_hash({value})",
     "build": lambda value: f"build_name({value})",
     "ua": _family,
+    "href": _origin,
     "msg": _withheld,
     "stack": _withheld,
 }
@@ -176,16 +195,59 @@ def _field(owner: str, name: str) -> str:
     return f"struct_extract({owner}, '{name}')"
 
 
+def _is_trace(event: str) -> str:
+    return f"coalesce({_field(event, 'source')} = 'trace', false)"
+
+
+def _message(event: str) -> str:
+    """A game event is a name from a list, and a trace says how many frames it
+    covers. Every other source writes a sentence, `window` the text of an exception."""
+    source, sent = _field(event, "source"), _field(event, "message")
+    return (f"CASE WHEN {sent} IS NULL THEN NULL "
+            f"WHEN is_game_event({source}) THEN wire_name({sent}) "
+            f"WHEN {_is_trace(event)} THEN coalesce(trace_frames({sent}) || ' frames', 'withheld') "
+            "ELSE 'withheld' END")
+
+
+def _trace_rows(sent: str) -> str:
+    """The rows of a trace that parse, written again from what they hold. A number
+    too large or too small for the pattern of trace_row does not survive it."""
+    parsed = f"list_transform(TRY_CAST({sent} AS VARCHAR[]), lambda r: trace_row(r))"
+    numbers = ("TRY_CAST(p.ms AS DOUBLE)", "TRY_CAST(p.ms_max AS DOUBLE)",
+               "TRY_CAST(p.fill AS BIGINT)", "TRY_CAST(p.img AS BIGINT)",
+               "TRY_CAST(p.mpx AS DOUBLE)")
+    # || gives NULL when one of its parts is NULL.
+    text = ("wire_name(p.span) || ' ' || {} || 'ms max ' || {} || ' ' || {} || ' fill ' "
+            "|| {} || ' img ' || {} || 'Mpx'").format(*numbers)
+    return (f"list_filter(list_transform({parsed}, lambda p: {text}), "
+            "lambda w: trace_row(w).span <> '')")
+
+
+def _event_data(event: str) -> str:
+    """The parts of a free form object that the pipeline reads, and no other key."""
+    data = _field(event, "data")
+    kind = f"wire_name({data}['kind'] ->> '$')"
+    sent = f"{data}['rows']"
+    rows = f"CASE WHEN {_is_trace(event)} THEN {_trace_rows(sent)} END"
+    return (f"CASE WHEN {data} IS NOT NULL THEN map_from_entries(list_filter(["
+            f"struct_pack(k := 'kind', v := CASE WHEN {kind} IS NOT NULL THEN to_json({kind}) END), "
+            f"struct_pack(k := 'rows', v := CASE WHEN {rows} IS NOT NULL THEN to_json({rows}) END)], "
+            "lambda part: part.v IS NOT NULL)) END")
+
+
+#: The fields whose rule depends on another field of the same object.
+EVENT_RULES = {"events.message": _message, "events.data": _event_data}
+
+#: The keys that _event_data keeps. Every other key is reported by name.
+EVENT_DATA_KEYS = ["kind", "rows"]
+
+
 def _struct(value: str, dtype, path: str, depth: int) -> str:
     parts = []
     for name, child in dtype.children:
         child_path = f"{path}.{name}" if path else name
-        clean = rebuild(_field(value, name), child, child_path, depth)
-        if child_path == "events.message":
-            # Only a game event is a name from a list. Every other source writes a
-            # sentence, and `window` writes the text of an exception.
-            clean = (f"CASE WHEN is_game_event({_field(value, 'source')}) THEN {clean} "
-                     f"ELSE {_withheld(_field(value, name))} END")
+        clean = (EVENT_RULES[child_path](value) if child_path in EVENT_RULES
+                 else rebuild(_field(value, name), child, child_path, depth))
         parts.append(f'"{name}" := {clean}')
     return f"CASE WHEN {value} IS NOT NULL THEN struct_pack({', '.join(parts)}) END"
 
@@ -194,7 +256,8 @@ def _map(value: str, dtype, path: str, depth: int) -> str:
     """Keep the entries whose key is a name. Two `withheld` keys cannot share a map."""
     item, (_, value_type) = f"e{depth}", dtype.children
     if str(value_type[1]) == "JSON":
-        return f"CASE WHEN {value} IS NOT NULL THEN MAP {{}} END"
+        raise RecordingError(f"No rule says what of {path} may be public.",
+                             "Add one to EVENT_RULES in scripts/recording_rows.py.")
     clean = rebuild(f"{item}.value", value_type[1], path, depth + 1)
     return (f"map_from_entries(list_transform(list_filter(map_entries({value}), "
             f"lambda {item}: wire_name({item}.key) = {item}.key), "
@@ -230,6 +293,8 @@ def _objects(dtype, json_path: str = "$", label: str = ""):
     """Every object with named fields: where it is, what to call it, its fields."""
     if dtype.id == "list":
         yield from _objects(dtype.children[0][1], f"{json_path}[*]", label)
+    elif str(dtype) == "MAP(VARCHAR, JSON)":
+        yield json_path, label, EVENT_DATA_KEYS
     elif dtype.id == "map":
         yield from _objects(dtype.children[1][1], f"{json_path}.*", label)
     elif dtype.id == "struct":
