@@ -12,7 +12,7 @@ One word has one meaning.
 |---|---|
 | **record** | One JSON object. One line in a log file |
 | **page load** | One browser page, from open to close |
-| **session file** | One file the sink writes. One file per dev server run |
+| **session file** | One file the sink writes. An old file holds one server process. A current file holds one page load |
 | **layer** | One stage of the pipeline: raw, typed, or curated |
 | **relation** | One table or one view |
 | **clock** | One source of time. The system has four |
@@ -174,10 +174,11 @@ joins each gap to the tab visibility at that moment.
     1 gap of 472s while VISIBLE   ->  investigate this one
 ```
 
-## A session file is not a page load
+## A session file is not always a page load
 
-The sink creates one file per dev server run. Every page load appends to that
-same file.
+The first sink created one file per server process, and every page load appended
+to that same file. The diagram shows that case. The current sink creates one file
+per page load. The pipeline loads both.
 
 ```mermaid
 flowchart LR
@@ -212,7 +213,8 @@ flowchart LR
 ```
 
 The pipeline drops nothing. A bad record moves to `quarantine`, and each row
-there carries the reason.
+there carries the reason. A record with a value the contract does not know is not
+broken. It stays in every number, and `unknown_values` names the value.
 
 The counts must reconcile:
 

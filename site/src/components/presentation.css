@@ -515,12 +515,7 @@ nav.sections {
   display: flex;
   gap: 2px;
   margin-left: auto;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
 }
-
-nav.sections::-webkit-scrollbar { display: none; }
 
 nav.sections a {
   font-family: var(--mono);
@@ -570,14 +565,17 @@ nav.sections a[aria-current="page"] {
 .switch button[aria-pressed="true"] { background: var(--amber); color: var(--ground); }
 html[data-view="dashboard"] .switch button[aria-pressed="true"] { color: var(--ink); }
 
-/* Under 760px the nav drops to its own row and scrolls sideways, rather than
- * the wordmark and the switch being squeezed to nothing. */
-@media (max-width: 760px) {
+/* The seven links need about 600px. The tagline gives up its place first, so
+ * every link stays visible on a full width page. */
+.brand small { display: none; }
+
+/* Under 1000px the nav drops to its own row. On a phone it wraps to a second
+ * line. It never scrolls sideways, because a hidden link reads as no link. */
+@media (max-width: 1000px) {
   #site-header .wrap { flex-wrap: wrap; row-gap: 0; padding-block: 6px 0; }
   .brand { order: 1; }
-  .brand small { display: none; }
   .switch { order: 2; margin-left: auto; }
-  nav.sections { order: 3; flex-basis: 100%; margin: 4px -4px 0; padding: 0 4px 6px; }
+  nav.sections { order: 3; flex-basis: 100%; flex-wrap: wrap; margin: 4px -4px 0; padding: 0 4px 6px; }
 }
 
 /* ---- Page width ---------------------------------------------------------

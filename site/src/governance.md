@@ -70,7 +70,7 @@ prove that it does.
 
 ## 2. One policy per dimension
 
-A character or a boss dates from the first game commit that names it. A
+A character, a boss or a map dates from the first game commit that names it. A
 contract cap dates from the commit that put it in the contract.
 
 ```sql echo id=policy

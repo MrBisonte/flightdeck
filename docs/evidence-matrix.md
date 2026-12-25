@@ -21,7 +21,7 @@ Each claim on this page maps to one of three things:
 | Snowflake | The same Parquet loads into Snowflake. Documented, not run | quacknettor | The Snowflake adapter. `COPY INTO` reads the same Parquet | Documented only |
 | Typed layer for consumers | A typed layer that downstream consumers read | flightdeck | `session_context`, one typed row per page load | `./demo.sh export` |
 | Conformed dimensions | Shared reference dimensions, with their coverage reported | flightdeck | `fixtures/reference/` joined to the telemetry | `./demo.sh curated` |
-| Slowly changing dimensions | Dimension history survives a fresh build | flightdeck | `dim_member`, Type 2 on characters and bosses with dates declared in the source (ADR 0003), and ADR 0002 for the two that stay Type 1. History in `reference_history` | `./demo.sh gold` |
+| Slowly changing dimensions | Dimension history survives a fresh build | flightdeck | `dim_member`, Type 2 on characters, bosses and maps with dates declared in the source (ADR 0003), and ADR 0002 for the two that stay Type 1. History in `reference_history` | `./demo.sh gold` |
 | Data minimization | The committed logs carry no real user agent and no real origin. A check enforces it | flightdeck | `sanitize_flightlog.py`, `SANITIZATION.md` | `python scripts/sanitize_flightlog.py --check fixtures/raw` |
 | CI and test gating | CI tests every change | all three | GitHub Actions. CI gates the reconciliation | Open the Actions tab |
 | Evidence based decisions | Decisions follow recorded evidence, from the alarm to the fix | crow-archer, flightdeck | `incident_timeline`, then the stack, then PR 42 | `./demo.sh curated` |
@@ -41,10 +41,10 @@ Each claim on this page maps to one of three things:
 | Frame time samples | 5688 | `frame_time_by_span` |
 | Telemetry lost | 0 of 3152 events | `loss_accounting` |
 | Ring headroom used | 32 of 400, so 8% | `loss_accounting` |
-| Dimension coverage | state 10/15, mode 1/3, char 4/5 | `dimension_coverage` |
+| Dimension coverage | state 11/15, mode 1/3, map 3/5, char 4/5, boss 4/5 | `dimension_coverage` |
 | Full run, cold | 3 to 5 seconds | `./demo.sh` |
 | crow-archer tests | 1968 in 75 files | `npm test` |
-| PostgreSQL relations loaded | Every published file, 34 today | `./demo.sh load` |
+| PostgreSQL relations loaded | Every published file, 36 today | `./demo.sh load` |
 | Full run with a warm container | 5 seconds | `./demo.sh` |
 | Cold container start, extra | about 9 seconds | `./demo.sh`, container stopped first |
 
@@ -95,8 +95,11 @@ The test suite proves the quarantine catches more than that one case:
 | Violation | Test |
 |---|---|
 | An orphan record with no hello | `test_an_orphan_goodbye_is_quarantined_not_dropped` |
-| A state outside the contract | `test_a_state_outside_the_contract_is_quarantined` |
+| A record without a required field | `test_a_record_without_a_required_field_is_held_back` |
 | A beat over the event cap | `test_a_beat_over_the_event_cap_is_quarantined` |
+
+A value outside the contract is not a violation. The record stays, and
+`test_a_state_outside_the_contract_is_flagged_and_kept` proves that.
 
 This data holds one row. The tests cover three violation classes.
 

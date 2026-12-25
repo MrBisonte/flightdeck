@@ -99,6 +99,7 @@ passer by records nothing.
 | [Overview](./overview) | Is the data sound and how fresh is it |
 | [Four clocks](./four-clocks) | Which clock to trust and what the quiet gaps mean |
 | [The game](./game) | What actually happened in the play sessions |
+| [Players](./players) | Who scored most, how fast, and how each character fights |
 | [Governance](./governance) | Who decided what a value means and what the data never exercised |
 | [Explore](./explore) | Your own SQL over the same Parquet in your own browser |
 

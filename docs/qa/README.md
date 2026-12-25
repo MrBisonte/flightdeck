@@ -14,6 +14,9 @@ Each row carries the layer, the kind, the row count and the column list with
 types. It also carries a real sample row, plus the counts the Parquet and
 PostgreSQL copies report.
 
+> **Note.** Both CSV files predate `dim_map` and `unknown_values`, and the count of
+> 15 members in `dim_member`. A rebuild needs PostgreSQL for the third count.
+
 ## What the CSV proves
 
 Three sinks answer for each relation, and the CSV keeps the three counts side by

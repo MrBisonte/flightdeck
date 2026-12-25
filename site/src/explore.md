@@ -89,7 +89,7 @@ const query = view(Inputs.textarea({
   rows: 5,
   width: "100%",
   submit: "Run",
-  value: "SELECT run_seq, character_key, duration_s, kills\nFROM fact_run\nORDER BY duration_s DESC\nLIMIT 10"
+  value: "SELECT run_seq, character_key, duration_s, kill_events\nFROM fact_run\nORDER BY duration_s DESC\nLIMIT 10"
 }));
 ```
 
