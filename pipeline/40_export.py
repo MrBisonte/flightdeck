@@ -156,9 +156,10 @@ def build_otlp_logs(con: duckdb.DuckDBPyConnection) -> dict:
 
     # A quarantined record is a data quality event. It belongs in the log
     # stream, because a backend that never sees it cannot alert on it.
+    # One held back for a missing srv has no arrival time, and OTLP allows that.
     for row in _rows(con, "quarantine"):
         records.append({
-            "timeUnixNano": _nanos(row["srv"]),
+            **({} if row["srv"] is None else {"timeUnixNano": _nanos(row["srv"])}),
             "severityNumber": SEVERITY["WARN"],
             "severityText": "WARN",
             "body": {"stringValue": row["detail"]},
