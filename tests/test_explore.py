@@ -13,7 +13,8 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 NEW_SITE_ONLY = {
-    "kill_group_sizes", "kill_group_summary", "refused_by_reason",
+    "fact_stage", "kill_group_sizes", "kill_group_summary", "refused_by_reason",
+    "stage_progress",
 }
 
 

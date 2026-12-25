@@ -450,8 +450,8 @@ SELECT r.run_id,
        arg_min(r.mode_key, r.srv)                              AS mode_key,
        -- map is NOT a run attribute. One fixture run walks castle, maze and
        -- forest as it progresses stages, so a single map column would report
-       -- whichever row won a race. The grain below a run is a stage, and no
-       -- stage fact exists yet, so a run reports its span of maps instead.
+       -- whichever row won a race. The grain below a run is a stage, and
+       -- fact_stage holds it, so a run reports its span of maps instead.
        count(DISTINCT r.map)                                   AS maps_visited,
        arg_min(r.map, r.srv)                                   AS first_map,
        arg_max(r.map, r.srv)                                   AS last_map,
@@ -583,6 +583,97 @@ FROM followed w
 JOIN fact_run r USING (run_id);
 
 --------------------------------------------------------------------------------
+-- fact_stage. One row per run and stretch on one map.
+--
+-- A stage ends where the next one starts, so the stages of a run cover it with no
+-- hole and sum to it: duration_s, sim_active_s and the kills all add up to
+-- fact_run. A run that comes back to a map has a second stage there.
+--
+-- In a brawl a new map is progress: forest, castle, maze, bastion. In waves the
+-- player picks the map, so the first stage is a choice and says nothing about how
+-- far the run got. stage_progress keeps the modes apart for that reason.
+--
+-- A kill belongs to the stage the run was on when it happened, by arrived_ts. The
+-- map changes with the clock stopped, so no kill falls in the second between the
+-- change and the beat that reports it.
+--------------------------------------------------------------------------------
+CREATE OR REPLACE TABLE fact_stage AS
+WITH stepped AS (
+    SELECT run_id, session_id, page_load_seq, character_key, map, srv, is_run_state, held_s,
+           CASE WHEN row_number() OVER w = 1 OR map IS DISTINCT FROM lag(map) OVER w
+                THEN 1 ELSE 0 END AS opens
+    FROM run_pulse
+    WINDOW w AS (PARTITION BY run_id ORDER BY srv)
+),
+numbered AS (
+    SELECT *,
+           CAST(sum(opens) OVER (PARTITION BY run_id ORDER BY srv ROWS UNBOUNDED PRECEDING)
+                AS INTEGER) AS stage_seq
+    FROM stepped
+),
+stretches AS (
+    SELECT run_id, stage_seq,
+           any_value(session_id)       AS session_id,
+           any_value(page_load_seq)    AS page_load_seq,
+           any_value(map)              AS map_key,
+           arg_min(character_key, srv) AS character_key,
+           min(srv)                    AS started_srv,
+           max(srv)                    AS last_srv,
+           sum(CASE WHEN is_run_state THEN held_s ELSE 0 END) AS sim_active_s
+    FROM numbered GROUP BY run_id, stage_seq
+),
+-- takes_from and takes_until reach past the run on both sides, because the first
+-- and the last events of a run arrive outside its beats.
+bounded AS (
+    SELECT s.*,
+           lead(started_srv) OVER w AS next_srv,
+           CASE WHEN stage_seq = 1 THEN 0 ELSE started_srv END AS takes_from,
+           coalesce(lead(started_srv) OVER w, 9223372036854775807) AS takes_until
+    FROM stretches s
+    WINDOW w AS (PARTITION BY run_id ORDER BY stage_seq)
+),
+killed AS (
+    SELECT b.run_id, b.stage_seq,
+           count(*) FILTER (WHERE k.victim = 'crow')     AS crow_kills,
+           count(*) FILTER (WHERE k.victim = 'skeleton') AS skeleton_kills,
+           count(*) FILTER (WHERE k.victim = 'soldier')  AS soldier_kills,
+           count(*)                                      AS kill_events
+    FROM bounded b
+    JOIN run_kill_events k ON k.run_id = b.run_id
+                          AND k.arrived_ts >= b.takes_from AND k.arrived_ts < b.takes_until
+    GROUP BY b.run_id, b.stage_seq
+),
+fought AS (
+    SELECT b.run_id, b.stage_seq,
+           count(*)                            AS bosses_met,
+           count(*) FILTER (WHERE e.defeated)  AS bosses_defeated
+    FROM bounded b
+    JOIN fact_boss_encounter e ON e.run_id = b.run_id
+                              AND e.started_srv >= b.takes_from AND e.started_srv < b.takes_until
+    GROUP BY b.run_id, b.stage_seq
+)
+SELECT b.run_id || '/s' || b.stage_seq                   AS stage_id,
+       b.run_id, b.session_id, b.page_load_seq, b.stage_seq,
+       r.mode_key,
+       b.map_key,
+       b.character_key,
+       b.started_srv,
+       coalesce(b.next_srv, b.last_srv)                  AS ended_srv,
+       round((coalesce(b.next_srv, b.last_srv) - b.started_srv) / 1000.0, 1) AS duration_s,
+       round(b.sim_active_s, 1)                          AS sim_active_s,
+       CAST(coalesce(k.crow_kills, 0) AS INTEGER)        AS crow_kills,
+       CAST(coalesce(k.skeleton_kills, 0) AS INTEGER)    AS skeleton_kills,
+       CAST(coalesce(k.soldier_kills, 0) AS INTEGER)     AS soldier_kills,
+       CAST(coalesce(k.kill_events, 0) AS INTEGER)       AS kill_events,
+       CAST(coalesce(f.bosses_met, 0) AS INTEGER)        AS bosses_met,
+       CAST(coalesce(f.bosses_defeated, 0) AS INTEGER)   AS bosses_defeated,
+       CASE WHEN b.next_srv IS NOT NULL THEN 'moved on' ELSE r.outcome END AS ended
+FROM bounded b
+JOIN fact_run r USING (run_id)
+LEFT JOIN killed k USING (run_id, stage_seq)
+LEFT JOIN fought f USING (run_id, stage_seq);
+
+--------------------------------------------------------------------------------
 -- Metric views. The site reads these, and every number it shows comes from
 -- here rather than from a query a page invented.
 --
@@ -655,6 +746,67 @@ SELECT outcome,
 FROM fact_run
 GROUP BY ALL
 ORDER BY runs DESC, outcome;
+
+-- A page shows a total row beside its parts, so the total is a row here. No name
+-- from the page can match these labels, because wire_name allows no space.
+--
+-- How far runs get, per mode and map. `every mode` also lists each documented map
+-- nobody reached. runs is every run of the mode, so reached_pct answers "of all
+-- the brawls, how many saw the castle". stages counts visits, and the five
+-- endings sum to it.
+CREATE OR REPLACE VIEW stage_progress AS
+WITH visits AS (
+    SELECT coalesce(mode_key, 'not recorded') AS mode_key,
+           coalesce(map_key, 'not recorded')  AS map_key,
+           run_id, ended, sim_active_s, kill_events
+    FROM fact_stage
+),
+counted AS (
+    SELECT CASE WHEN grouping(mode_key) = 1 THEN 'every mode' ELSE mode_key END AS mode_key,
+           map_key,
+           count(DISTINCT run_id)                         AS runs_reached,
+           count(*)                                       AS stages,
+           count(*) FILTER (WHERE ended = 'moved on')     AS moved_on,
+           count(*) FILTER (WHERE ended = 'died')         AS died,
+           count(*) FILTER (WHERE ended = 'won')          AS won,
+           count(*) FILTER (WHERE ended = 'left to menu') AS left_to_menu,
+           count(*) FILTER (WHERE ended LIKE 'unresolved%') AS unresolved,
+           sum(sim_active_s)                              AS sim_active_s,
+           sum(kill_events)                               AS kill_events
+    FROM visits
+    GROUP BY GROUPING SETS ((mode_key, map_key), (map_key))
+),
+runs_of_mode AS (
+    SELECT CASE WHEN grouping(mode_key) = 1 THEN 'every mode' ELSE mode_key END AS mode_key,
+           count(DISTINCT run_id) AS runs
+    FROM visits GROUP BY GROUPING SETS ((mode_key), ())
+),
+wanted AS (
+    SELECT mode_key, map_key FROM counted
+    UNION
+    SELECT 'every mode', map_key FROM dim_map
+)
+SELECT w.mode_key,
+       w.map_key,
+       d.description,
+       d.map_key IS NOT NULL                                  AS in_contract,
+       CAST(r.runs AS INTEGER)                                AS runs,
+       CAST(coalesce(c.runs_reached, 0) AS INTEGER)           AS runs_reached,
+       round(100.0 * coalesce(c.runs_reached, 0) / nullif(r.runs, 0), 1) AS reached_pct,
+       CAST(coalesce(c.stages, 0) AS INTEGER)                 AS stages,
+       CAST(coalesce(c.moved_on, 0) AS INTEGER)               AS moved_on,
+       CAST(coalesce(c.died, 0) AS INTEGER)                   AS died,
+       CAST(coalesce(c.won, 0) AS INTEGER)                    AS won,
+       CAST(coalesce(c.left_to_menu, 0) AS INTEGER)           AS left_to_menu,
+       CAST(coalesce(c.unresolved, 0) AS INTEGER)             AS unresolved,
+       round(coalesce(c.sim_active_s, 0), 1)                  AS sim_active_s,
+       round(c.sim_active_s / nullif(c.stages, 0), 1)         AS avg_sim_active_s,
+       CAST(coalesce(c.kill_events, 0) AS INTEGER)            AS kill_events
+FROM wanted w
+LEFT JOIN counted c USING (mode_key, map_key)
+LEFT JOIN runs_of_mode r USING (mode_key)
+LEFT JOIN dim_map d ON d.map_key = w.map_key
+ORDER BY w.mode_key, runs_reached DESC, w.map_key;
 
 --------------------------------------------------------------------------------
 -- Player-facing metric views.
