@@ -54,23 +54,23 @@ and path prefix, so treat the paths above as suffixes.
 | Payload | Source relations | Records |
 |---|---|---|
 | `otlp-logs` | `error_report`, `incident_timeline`, `quarantine` | 9 |
-| `otlp-traces` | `spans` | 4666 |
-| `otlp-metrics` | `loss_accounting`, `contract_reconciliation`, `alarms_by_class`, `frame_time_by_span` | 8 |
-| `cloudevents` | `session_summary`, `error_report`, `alarms_by_class` | 21 |
+| `otlp-traces` | `spans` | 6664 |
+| `otlp-metrics` | `loss_accounting`, `contract_reconciliation`, `alarms_by_class`, `frame_time_by_span` | 9 |
+| `cloudevents` | `session_summary`, `error_report`, `alarms_by_class` | 22 |
 
-Record counts come from the three committed fixture sessions. Run
+Record counts come from the four committed fixture sessions. Run
 `./demo.sh build` first, or the exporter exits 1 and says so.
 
 ---
 
 ## 4. Size limits
 
-`otlp-traces.json` is 5.1 MB for the fixtures alone. Ingest endpoints commonly
+`otlp-traces.json` is 7.4 MB for the fixtures alone. Ingest endpoints commonly
 cap a request at 5 MB, so this payload already exceeds a common limit on a
-three session sample.
+four session sample.
 
-A person setting this up must batch traces before posting. The other four
-payloads sit under 11 KB each and need no batching.
+A person setting this up must batch traces before posting. The other three
+payloads sit under 12 KB each and need no batching.
 
 > **Warning.** Batch size is not implemented. Nothing in this repository splits
 > a payload, so the first real trace post will fail on size unless somebody adds
@@ -107,7 +107,7 @@ Do these in order. Steps 1 to 4 need a person, and no script here performs them.
    python pipeline/40_export.py --format cloudevents --out ./payloads
    ```
 
-   Start with `cloudevents`. It is 21 records and 11 KB, so a person can read
+   Start with `cloudevents`. It is 22 records and 11 KB, so a person can read
    the whole thing.
 
 6. **Post one payload by hand, once.** Use the backend's own documented example

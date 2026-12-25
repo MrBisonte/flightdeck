@@ -3,7 +3,7 @@
 This directory holds the second source in the pipeline.
 
 Telemetry says which values **occurred**. It cannot say which values are
-**possible**. Four of these tables carry the documented domain. The fifth,
+**possible**. Five of these tables carry the documented domain. The sixth,
 `origins.csv`, carries the places the game runs.
 
 ```
@@ -16,21 +16,22 @@ Telemetry says which values **occurred**. It cannot say which values are
 
 ## Source
 
-Four tables come from the crow-archer playbook
-`docs/playbooks/monitored-playtest.md`. That page is the source of truth for the
-wire format.
+The members of five tables come from the lists in
+[`contracts/game_schema.json`](../../contracts/game_schema.json). crow-archer
+generates that file from its own source. Each table adds a description.
 
-| Table | Rows | Source in the playbook |
+| Table | Rows | List in `game_schema.json` |
 |---|---|---|
-| `app_states.csv` | 15 | The pulse section. The render dispatch branches |
-| `modes.csv` | 3 | The pulse table |
-| `characters.csv` | 5 | The pulse table |
-| `boss_kinds.csv` | 4 | The observed boss values |
+| `app_states.csv` | 15 | `state` |
+| `modes.csv` | 3 | `mode` |
+| `characters.csv` | 5 | `char` |
+| `boss_kinds.csv` | 5 | `boss` |
+| `maps.csv` | 5 | `map` |
 
 ## Versions and dates
 
-`app_states.csv`, `characters.csv` and `boss_kinds.csv` hold one row per
-version, and each row declares when it was valid.
+`app_states.csv`, `characters.csv`, `boss_kinds.csv` and `maps.csv` hold one row
+per version, and each row declares when it was valid.
 
 | Column | Meaning |
 |---|---|
@@ -48,7 +49,7 @@ To reproduce a date, run this in a crow-archer clone:
 git log origin/master --reverse -G"[\"'\`]sapper[\"'\`]" --format=%cI -- src | head -1
 ```
 
-## `origins.csv`, the fifth table
+## `origins.csv`, the sixth table
 
 This one has a different source. The playbook documents the wire format, and
 the wire format carries no origin. It carries `href`, so
@@ -94,20 +95,21 @@ The join does two jobs.
 |---|---|---|---|---|
 | `state` | 11 | 15 | 73% | controls, mapselect, multiplayer, win |
 | `mode` | 1 | 3 | 33% | siege, waves |
+| `map` | 3 | 5 | 60% | bastion, cavern |
 | `char` | 4 | 5 | 80% | sapper |
-| `boss` | 4 | 4 | 100% | none |
+| `boss` | 4 | 5 | 80% | commander |
 
 Use the `dimension_coverage` view to reproduce this table.
 
 ## Drift protection
 
-The contract in `contracts/flight_log.yml` and the four playbook tables come
-from one page. `tests/test_contract.py` compares them. The test fails when they
-differ. It pins the `kind` column of `origins.csv` against the same contract,
+The contract in `contracts/flight_log.yml` and the five tables repeat the lists
+in `contracts/game_schema.json`. `tests/test_contract.py` compares them. The test
+fails when they differ, and the message names the missing value. It pins the `kind` column of `origins.csv` against the same contract,
 even though that table describes a deployment rather than the game.
 
 ```
-   playbook  -->  contracts/flight_log.yml  --+
-                                              +--> test_contract.py compares
-   playbook  -->  fixtures/reference/*.csv  --+
+   game_schema.json  -->  contracts/flight_log.yml  --+
+                                                      +--> test_contract.py compares
+   game_schema.json  -->  fixtures/reference/*.csv  --+
 ```

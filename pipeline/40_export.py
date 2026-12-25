@@ -156,9 +156,10 @@ def build_otlp_logs(con: duckdb.DuckDBPyConnection) -> dict:
 
     # A quarantined record is a data quality event. It belongs in the log
     # stream, because a backend that never sees it cannot alert on it.
+    # One held back for a missing srv has no arrival time, and OTLP allows that.
     for row in _rows(con, "quarantine"):
         records.append({
-            "timeUnixNano": _nanos(row["srv"]),
+            **({} if row["srv"] is None else {"timeUnixNano": _nanos(row["srv"])}),
             "severityNumber": SEVERITY["WARN"],
             "severityText": "WARN",
             "body": {"stringValue": row["detail"]},
@@ -274,6 +275,7 @@ def build_otlp_metrics(con: duckdb.DuckDBPyConnection) -> dict:
     recon = _rows(con, "contract_reconciliation")[0]
     gauge("flightdeck.records.landed", "{record}", [(recon["landed_records"], {})])
     gauge("flightdeck.records.quarantined", "{record}", [(recon["quarantined_records"], {})])
+    gauge("flightdeck.records.flagged", "{record}", [(recon["flagged_records"], {})])
 
     gauge("flightdeck.alarms", "{alarm}", [
         (row["n"], {"alarm.class": row["class"]}) for row in _rows(con, "alarms_by_class")

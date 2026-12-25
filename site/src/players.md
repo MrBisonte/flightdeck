@@ -53,8 +53,8 @@ const rows = (t) => t.toArray?.() ?? Array.from(t);
 ## 1. Who scored most, and how fast?
 
 `run_scorecard` is one row per run with every figure a leaderboard needs. It
-ranks on the HUD counter, which is the number printed beside it. Section 4
-puts that counter against the event ring.
+ranks on the kill events, which count crows, skeletons and soldiers. Section 4
+shows what the counter on the game screen counts.
 
 ```sql echo id=board
 SELECT rank_by_kills,
@@ -62,8 +62,10 @@ SELECT rank_by_kills,
        character_key,
        outcome,
        maps_visited::INTEGER AS maps,
-       kills::INTEGER        AS kills,
-       kill_events           AS kill_events,
+       kill_events::INTEGER  AS kills,
+       crow_kills::INTEGER   AS crows,
+       skeleton_kills::INTEGER AS skeletons,
+       soldier_kills::INTEGER  AS soldiers,
        kills_per_min,
        sim_active_s,
        duration_s,
@@ -91,8 +93,8 @@ display(html`<div class="grid grid-cols-4">
     <p>${top.character_key} · ${top.sim_active_s} s playing</p>
   </div>
   <div class="card">
-    <h2>Fastest to 50 kills</h2><span class="big">${fastest50.t_50_kills_s} s</span>
-    <p>${fastest50.character_key} · first kill at ${fastest50.t_first_kill_s} s</p>
+    <h2>Fastest to 50 crows</h2><span class="big">${fastest50.t_50_kills_s} s</span>
+    <p>${fastest50.character_key} · first crow at ${fastest50.t_first_kill_s} s</p>
   </div>
   <div class="card">
     <h2>Best rate</h2><span class="big">${bestRate.kills_per_min}</span>
@@ -109,7 +111,7 @@ display(html`<div class="grid grid-cols-4">
 display(Plot.plot({
   height: 240,
   marginLeft: 210,
-  x: {label: "kills on the HUD counter", grid: true},
+  x: {label: "kill events", grid: true},
   y: {label: null},
   marks: [
     Plot.barX(board_rows, {
@@ -135,8 +137,9 @@ The sample is ${board.numRows} rows, and the chart plots each of them.
 ## 2. What did the run look like, second by second?
 
 `run_pulse` is one row per second of every run. It has existed since the gold
-layer landed and nothing on the site drew it. One panel per run that scored a
-kill, kills on a 0 to 100 scale every panel shares, hp on 0 to 9 beneath it.
+layer landed and nothing on the site drew it. One panel per run that killed a
+crow. Crows use a 0 to 100 scale that every panel shares, with hp on 0 to 9
+beneath it.
 The time scale is per run, so a 337 second run and an 84 second run each fill
 their own width.
 
@@ -204,7 +207,7 @@ display(html`<div class="grid grid-cols-2">${rows(replay_runs).map((run) => {
   const span = [0, Math.max(1, ...pulses.map((p) => p.t_s))];
   const bandRows = bands(pulses);
   return html`<div class="card">
-    <h2>${run.character_key} · ${run.kills} kills · ${run.duration_s} s${
+    <h2>${run.character_key} · ${run.kills} crows · ${run.duration_s} s${
       run.maps > 1 ? ` · ${run.maps} maps` : ""} · ${run.outcome.split(",")[0]}</h2>
     <p>${runLabel(run.run_id)}</p>
     ${Plot.plot({
@@ -212,7 +215,7 @@ display(html`<div class="grid grid-cols-2">${rows(replay_runs).map((run) => {
       marginLeft: 34,
       marginBottom: 18,
       x: {domain: span, label: null, ticks: 4},
-      y: {domain: [0, 100], label: "kills", grid: true},
+      y: {domain: [0, 100], label: "crows", grid: true},
       marks: [...shadeMarks(bandRows, 100),
         Plot.lineY(pulses, {x: "t_s", y: "kills", stroke: "var(--amber)", strokeWidth: 1.5})]
     })}
@@ -231,7 +234,7 @@ display(html`<div class="grid grid-cols-2">${rows(replay_runs).map((run) => {
 
 ```js
 display(html`<p class="legend">
-  <span class="key" style="background: var(--amber)"></span> kills · 0 to 100 on every panel
+  <span class="key" style="background: var(--amber)"></span> crows killed · 0 to 100 on every panel
   <span class="key" style="background: var(--mark-public)"></span> hp · 0 to 9
   <span class="key" style="background: var(--amber-soft)"></span> boss entrance and fight
   <span class="key" style="background: var(--line-soft)"></span> talents · chooser · stage intro · pause
@@ -352,57 +355,47 @@ the character design showing up in the telemetry.
 
 ## 4. Do the counter and the events agree?
 
-The recorder counts kills twice: the HUD counter on every pulse, and kill
-events in the event ring. A leaderboard would have to choose one. They
-agree on ${agree} runs and disagree on ${disagree}. The runs that disagree are
-the only ones that walked into a second map.
+The counter on the game screen counts crows, and nothing else. The event ring
+records each kill with its victim: a crow, a skeleton or a soldier. The counter
+matches the crow events on ${agree} of ${recon.numRows} runs.
 
 ```sql echo id=recon
-SELECT run_id,
-       character_key,
-       maps_visited::INTEGER AS maps,
-       counter_kills::INTEGER        AS counter_kills,
-       event_kills,
-       events_minus_counter::INTEGER AS events_minus_counter,
-       agrees
-FROM kill_reconciliation
-ORDER BY event_kills DESC
+SELECT f.run_id,
+       f.character_key,
+       f.kills::INTEGER          AS counter,
+       f.crow_kills::INTEGER     AS crows,
+       f.skeleton_kills::INTEGER AS skeletons,
+       f.soldier_kills::INTEGER  AS soldiers,
+       r.agrees
+FROM fact_run f
+JOIN kill_reconciliation r USING (run_id)
+ORDER BY f.kill_events DESC
 ```
 
 ```js
 const agree = Array.from(recon).filter((r) => r.agrees).length;
-const disagree = recon.numRows - agree;
 ```
 
 ```js
 display(html`<div class="grid grid-cols-2">${rows(recon).map((r) => html`<div class="card ${
   r.agrees ? "good" : "bad"}">
-  <h2>${r.character_key} · ${r.maps} map${r.maps > 1 ? "s" : ""}</h2>
-  <span class="big">${r.counter_kills} → ${r.event_kills}</span>
-  <p>${runLabel(r.run_id)} · ${r.agrees ? "agree" : `+${r.events_minus_counter} events`}</p>
+  <h2>${r.character_key} · counter ${r.counter}</h2>
+  <span class="big">${r.crows} crows${r.skeletons > 0 ? ` + ${r.skeletons} skeletons` : ""}${
+    r.soldiers > 0 ? ` + ${r.soldiers} soldiers` : ""}</span>
+  <p>${runLabel(r.run_id)} · ${r.agrees ? "counter and crows agree" : "counter and crows differ"}</p>
 </div>`)}</div>`);
 ```
 
-```js
-const off = rows(recon).filter((r) => !r.agrees).sort((a, b) => b.events_minus_counter - a.events_minus_counter);
-const worst = off[0];
-const other = off[1];
+<div class="note">
+  <b>Correction.</b> An earlier version of this page called the counter broken.
+  The game is right. The
+  pipeline compared a crow counter with the kills of crows and skeletons
+  together. The fault was in this repository. It is DEF-17 in
+  docs/defect-log.md.
+</div>
 
-display(html`<div class="note">
-  <b>Finding.</b> The HUD kill counter stops counting after the first stage. In
-  the ${worst.maps} map run the counter read ${worst.counter_kills} at the end
-  while the ring recorded ${worst.event_kills} kill events, a difference of
-  ${worst.events_minus_counter}. The ${other.maps} map run shows the same shape:
-  the counter read ${other.counter_kills} and ${other.events_minus_counter} more
-  events fired after the stage changed. Every single map run agrees exactly.
-  This is a defect in the game rather than in the pipeline. It is recorded in
-  docs/defect-log.md and belongs to the crow-archer issue tracker.
-</div>`);
-```
-
-The counter stays published as a claim. `fact_run` carries `kill_events` beside
-it and `character_combat` counts events. The leaderboard above still ranks the
-counter, so the rank and the number next to it come from one source.
+`fact_run` publishes the counter as `kills` and the kills by victim beside it.
+The leaderboard above ranks the sum of the three victims.
 
 ## 5. How far do runs get?
 
@@ -459,25 +452,24 @@ display(Inputs.table(
   rows(fights).map((r) => ({
     character: r.character_key,
     run: runLabel(r.run_id),
-    "kills in fight": r.kills_in_fight,
-    "run kills": r.run_kills,
+    "crows in fight": r.kills_in_fight,
+    "crows in run": r.run_kills,
     share: `${Math.round((r.kills_in_fight / r.run_kills) * 100)}%`,
     "fight s": r.fight_s,
-    then: r.outcome
+    result: r.outcome
   })),
   {rows: 8}
 ));
 ```
 
-Most of a run's kills happen inside the Crow King fight. `then` is the state
-that followed the fight, not a result. The recorder emits no defeat event, so
-no column here claims a defeat.
+Most of a run's crows fall inside the Crow King fight. `result` reads
+`defeated` when the game emitted `BOSS_DEATH_START` during the fight.
 
 ## 6. How does each character fight?
 
 Shots fired, arrows missed, hits taken and pickups, all from the event ring and
-all per second with the clock running. `kills` here counts events, which is the
-rule section 4 exists to justify.
+all per second with the clock running. `kills` counts crows, skeletons and
+soldiers. `shots` counts the player's weapon only.
 
 ```sql echo id=combat
 SELECT character_key,
@@ -533,6 +525,9 @@ display(Plot.plot({
   ]
 }));
 ```
+
+An earlier version of this page also counted the bolts of ice skeletons as
+wizard shots.
 
 A cast has no miss event in the wire format, so kills per shot is not
 comparable across all three characters without saying so. Three characters and

@@ -49,22 +49,23 @@ each one uses, so the arrows here carry no notation.
 |---|---|---|---|---|---|
 | 1 | The recorder posts a batch | HTTP POST, `fetch` or `sendBeacon`, push | game state | HTTP body | At most 1,000,000 bytes per body |
 | 2 | The sink appends one JSON object per line | local file append, push | HTTP body | `fixtures/raw/*.jsonl` | The sink stamps `srv` on arrival |
-| 3 | `00_raw.sql` reads the JSONL under a fixed column set | DuckDB `read_json`, in process, pull | JSONL, `wire_schema.jsonl` | `warehouse/raw/**/*.parquet` | One record of each kind fixes the columns |
-| 4 | `10_typed.sql` builds `landed` | DuckDB SQL, in process | `raw` | `landed` view | `client_id` is the recorder's `cid`, and `page_load_seq` ranks each client by its first arrival |
-| 5 | `10_typed.sql` writes `quarantine` | DuckDB SQL, in process | `landed` | `quarantine` table | Eleven contract rules, each with a reason |
+| 3 | `00_raw.sql` reads each line under one fixed schema | DuckDB `read_ndjson_objects`, in process, pull | JSONL | `warehouse/raw/**/*.parquet` | A value of the wrong type reads as NULL in that record only. The column `wire` keeps the line as it arrived |
+| 4 | `10_typed.sql` builds `landed` | DuckDB SQL, in process | `raw` | `landed` view | `client_id` is a hash of the recorder's `cid`, a name with other characters becomes `withheld`, and `page_load_seq` ranks each client by its first arrival |
+| 5 | `10_typed.sql` writes `quarantine` | DuckDB SQL, in process | `landed` | `quarantine` table | Six contract rules, each with a reason. One row per broken record |
 | 6 | `10_typed.sql` defines `clean` | DuckDB SQL, in process | `landed`, `quarantine` | `clean` view | `clean` is `landed` minus `quarantine` |
 | 7 | `10_typed.sql` unnests `clean` into eight entities | DuckDB SQL, in process | `clean` | 8 tables | Four nested columns flatten into child rows |
 | 8 | `20_curated.sql` defines eleven views | DuckDB SQL, in process | entities | views | Every business number lives here, and only here |
 | 9 | `22_gold.sql` builds 26 tables and views: dimensions, facts and metric views | DuckDB SQL, in process | entities, reference views | tables | The run grain, which a page load does not give |
-| 10 | `25_publish.sql` copies 34 relations to Parquet | `COPY` to local disk, push | views, tables | `warehouse/curated/*.parquet` | ZSTD compression |
+| 10 | `25_publish.sql` copies 36 relations to Parquet | `COPY` to local disk, push | views, tables | `warehouse/curated/*.parquet` | ZSTD compression |
 | 11 | `30_load_postgres.py` loads every published relation | libpq over TCP 55432, push | Parquet | PostgreSQL | One table per file in `warehouse/curated` |
 | 12 | `40_export.py` prints payloads in two formats | local file read, then stdout | Parquet | stdout, files | The exporter makes no network call |
 | 13 | The site queries the Parquet in the browser | HTTPS GET, then DuckDB WebAssembly in the tab, pull | Parquet | rendered page | The site holds no query the pipeline holds |
 
-> **Warning.** Step 4 is the subtle one. A session file is not a page load. The
-> sink writes one file per dev server run. One file holds every page load of that
-> run. Event ids restart at 1 on each page load, so the file name keys nothing on
-> its own. The fixtures hold 17 page loads across 4 files.
+> **Warning.** Step 4 is the subtle one. A session file is not always a page
+> load. The first sink wrote one file per server process, and such a file holds
+> every page load of that process. The current sink writes one file per page load.
+> Both kinds load. Event ids restart at 1 on each page load, so the file name keys
+> nothing on its own. The fixtures hold 17 page loads across 4 files.
 
 ### 2.1 Runtime topology
 
@@ -144,9 +145,16 @@ same data, so a wider range is possible in production.
 | `ref_states` | view | 15 | one documented app state |
 | `ref_modes` | view | 3 | one documented mode |
 | `ref_chars` | view | 5 | one documented character |
-| `ref_bosses` | view | 4 | one documented boss |
+| `ref_bosses` | view | 5 | one documented boss |
+| `ref_maps` | view | 5 | one documented map |
+| `ref_alarm_classes` | view | 3 | one alarm class the game lists |
+| `ref_events` | view | 84 | one event type the game lists |
 | `ref_origins` | view | 6 | one known request origin |
 | `contract_caps` | table | 5 | one cap |
+| `contract_required_fields` | table | 23 | one field that a record kind must carry |
+| `record_breaks` | table | 1 | one rule that one record breaks |
+| `record_flags` | table | 0 | one unknown value in one clean record |
+| `unknown_values` | view | 0 | one unknown value, with its record count |
 
 ### 3.2 Columns, by unit family
 
@@ -157,16 +165,16 @@ none. The table below groups the warehouse columns by that unit.
 
 | Unit | Columns | Type | Observed range | Source |
 |---|---|---|---|---|
-| Epoch milliseconds | `srv`, `wall`, `hello_srv`, `hello_wall`, `bye_srv`, `last_srv`, `prev_srv`, `drained_srv`, `events.timestamp` | BIGINT | 1788101912791 to 1788122382071 | Contract `units`. `srv / 1000` reads as 2026-08-30 22:39 UTC |
+| Epoch milliseconds | `srv`, `wall`, `hello_srv`, `hello_wall`, `bye_srv`, `last_srv`, `prev_srv`, `drained_srv`, `events.timestamp`, `events.arrived_ts` | BIGINT | 1788101912791 to 1788122382071 | Contract `units`. `srv / 1000` reads as 2026-08-30 22:39 UTC |
 | Milliseconds since page load | `perf`, `pulses.lastTs` | BIGINT | `perf` 1072 to 17424492 | Contract `units` |
 | Milliseconds | `spans.ms`, `spans.ms_max` | DOUBLE | 0.0025 to 6.1 | Contract `units` |
-| Seconds of simulation time | `pulses.t`, `blockers.frozen`, `blockers.dashing` | mixed | not measured | Contract `units` |
+| Seconds of simulation time | `pulses.t`, `blockers.frozen`, `blockers.dashing` | DOUBLE | not measured | Contract `units` |
 | Seconds | `duration_s`, `gap_s`, `s_since_previous` | DOUBLE | 0.0 to 17424.0 | The suffix, and a division by 1000 in the SQL |
-| Pixels | `blockers.x`, `blockers.y` | BIGINT | not measured | Contract `units` |
-| Count | `beats`, `alarms`, `errors`, `event_count`, `trace_frames`, `spans.frames`, `held_key_count`, `hp`, `kills`, `crows`, `skels`, `soldiers`, `arrows`, `pulses.held`, `beats.raf` | BIGINT | see 3.3 | Contract `units` for wire fields, the SQL for the rest |
-| Ordinal | `page_load_seq` | INTEGER | 1 to 6 | Contract invariant `page_load_opens_with_hello` |
+| Pixels | `blockers.x`, `blockers.y` | DOUBLE | not measured | Contract `units` |
+| Count | `beats`, `alarms`, `errors`, `event_count`, `trace_frames`, `spans.frames`, `held_key_count`, `hp`, `kills`, `crows`, `skels`, `soldiers`, `arrows`, `pulses.held`, `beats.raf` | BIGINT or INTEGER | see 3.3 | Contract `units` for wire fields, the SQL for the rest |
+| Ordinal | `page_load_seq` | INTEGER | 1 to 6 | Contract invariant `file_opens_with_hello` |
 | Ordinal | `events.id`, `spans.event_id` | BIGINT | 1 to 845 | Restarts at 1 on each page load |
-| Ratio | `dpr` | BIGINT | 1 to 1 | Device pixel ratio |
+| Ratio | `dpr` | DOUBLE | 1 to 1 | Device pixel ratio |
 
 ### 3.3 Caps and observed maxima
 
@@ -191,7 +199,7 @@ not constraints.
 | Column | Max length | Example value |
 |---|---|---|
 | `session_id` | 24 | `2026-08-30T14-58-28-391Z` |
-| `client_id` | 26 | `2026-08-30T14-58-28-391Z#1` |
+| `client_id` | 32 | `2026-08-30T14-58-28-391Z#1`, or 32 hex digits |
 | `href` | 17 | `http://localhost/` |
 | `sessions.origin` | 16 | `http://localhost` |
 | `ua` | 6 | `Chrome` |
@@ -220,7 +228,8 @@ not constraints.
 | `state` | 15 members | no |
 | `mode` | `brawl`, `waves`, `siege` | no |
 | `char` | `archer`, `wizard`, `knight`, `ranger`, `sapper` | no |
-| `boss` | `crowking`, `dark_archer`, `dark_knight`, `minotaur` | yes |
+| `boss` | `crowking`, `dark_archer`, `dark_knight`, `minotaur`, `commander` | yes |
+| `map` | `forest`, `castle`, `maze`, `cavern`, `bastion` | no |
 | `alarm_class` | `loop-dead`, `logic-freeze`, `no-frames` | no |
 | `trace_level` | `off`, `time`, `ops` | no |
 | `span` | `sim`, `tiles`, `fog`, `bodies`, `vignette`, `hud` | no |
@@ -249,11 +258,12 @@ erDiagram
     BEATS ||--o{ SPANS : "origin = beat_trace"
 
     LANDED {
+        bigint record_id UK "one number per record"
         varchar session_id PK "file stem"
         bigint srv PK "arrival, epoch ms"
         varchar kind PK "record kind"
         integer page_load_seq "1 or more"
-        varchar client_id "cid, or session_id#seq"
+        varchar client_id "hash of cid, or session_id#seq"
     }
     QUARANTINE {
         varchar session_id PK
@@ -264,6 +274,7 @@ erDiagram
         varchar detail "prose for a human"
     }
     CLEAN {
+        bigint record_id UK "one number per record"
         varchar session_id PK
         bigint srv PK
         varchar kind PK
@@ -283,7 +294,9 @@ erDiagram
         varchar origin_kind "enum, 4"
         boolean origin_may_publish "the reference decision"
         varchar ua
-        bigint dpr "ratio"
+        double dpr "ratio"
+        varchar build "the game build, NULL before it existed"
+        integer notice "the notice version, NULL before it existed"
         bigint beats "count"
         bigint alarms "count"
         bigint errors "count"
@@ -299,11 +312,12 @@ erDiagram
         date session_date
         bigint wall "epoch ms, page clock"
         bigint perf "ms since page load"
-        bigint raf "unknown origin"
+        integer raf "unknown origin"
         varchar vis "visible or hidden"
         bigint event_count "count, cap 400"
     }
     PULSES {
+        bigint record_id UK "one number per record"
         varchar session_id PK,FK
         integer page_load_seq PK,FK
         bigint srv PK "epoch ms"
@@ -312,18 +326,18 @@ erDiagram
         varchar state "enum, 15"
         varchar mode "enum, 3"
         varchar char "enum, 5"
-        varchar map "enum"
-        varchar boss "enum, 4, nullable"
+        varchar map "enum, 5"
+        varchar boss "enum, 5, nullable"
         double t "unknown"
         bigint lastTs "unknown"
         boolean live
-        bigint held "unknown, clamps at 100000"
+        integer held "unknown, clamps at 100000"
         bigint hp "count"
         bigint kills "count"
-        bigint crows "count"
-        bigint skels "count"
-        bigint soldiers "count"
-        bigint arrows "count"
+        integer crows "count"
+        integer skels "count"
+        integer soldiers "count"
+        integer arrows "count"
     }
     EVENTS {
         varchar session_id PK,FK
@@ -333,7 +347,8 @@ erDiagram
         bigint drained_srv "epoch ms, the record that carried it"
         varchar drained_by "hello, beat, alarm, err or bye"
         varchar level "enum"
-        bigint timestamp "epoch ms"
+        bigint timestamp "epoch ms, page clock"
+        bigint arrived_ts "epoch ms, the same moment on the server clock"
         varchar source "who logged it"
         varchar message "max 74 observed"
         varchar code "nullable"
@@ -347,7 +362,7 @@ erDiagram
         bigint perf "ms since page load"
         varchar class "enum, 3"
         varchar trace_level "enum, 3"
-        bigint trace_frames "count, cap 120"
+        integer trace_frames "count, cap 120"
     }
     BLOCKERS {
         varchar session_id PK,FK
@@ -355,8 +370,8 @@ erDiagram
         bigint srv PK,FK "epoch ms"
         varchar client_id FK
         varchar class "enum, 3"
-        bigint frozen "unknown"
-        bigint dashing "unknown"
+        double frozen "unknown"
+        double dashing "unknown"
         boolean charging
         boolean buried
         boolean snipeKeyHeld
@@ -428,20 +443,21 @@ Each candidate key below ran a `count(*)` against a `count(DISTINCT ...)`.
 
 ### 4.3 Slowly changing dimensions
 
-Four gold dimensions, all Type 2. Each one passes one test: did the value
+Five gold dimensions, all Type 2. Each one passes one test: did the value
 decide something that a reader may later need to reproduce?
 
 | Dimension | Type | Why |
 |---|---|---|
 | `dim_character` | 2 | A run reads as "archer, starting character". Rewrite that line and the run reads differently |
 | `dim_boss` | 2 | Same argument. An encounter carries the boss description of its day |
+| `dim_map` | 2 | Same argument. A run names the maps it visited |
 | `dim_contract_cap` | 2 | A record sits in quarantine because a cap said so. Move the cap and the decision stops being reproducible |
 | `dim_app_state` | 2 | `is_run_state` decides which pulses count as play time. `run_pulse` joins the version in force when each pulse arrived, so a reclassification changes only the runs after it |
 
-`dim_character` and `dim_boss` share one table, `dim_member`, because both hold
-a key and a description. The dimension name is a column. Each keeps its own
+`dim_character`, `dim_boss` and `dim_map` share one table, `dim_member`, because
+each holds a key and a description. The dimension name is a column. Each keeps its own
 current-version table, so a metric view joins `dim_character` and never a
-filter. `reference_history` publishes every version of both.
+filter. `reference_history` publishes every version of all three.
 `app_state_history` publishes every version of a run state, in its own file
 because a state carries two flags and a member carries a description.
 `reference_governance` counts all of them per dimension for the Governance page.
@@ -460,7 +476,7 @@ timestamp resolves. `run_pulse` joins `dim_app_state` that way. Characters and
 bosses still reach a fact through the current version in `dim_character` and
 `dim_boss`.
 
-**Verified.** Two builds from an empty warehouse produce the same nine members,
+**Verified.** Two builds from an empty warehouse produce the same fifteen members,
 fifteen run states and five caps, each at version 1.
 `tests/test_versioned_dimensions.py` declares a second history in a copy of the
 tree. It pins a changed description, a withdrawn member, a new member, and an
@@ -621,7 +637,7 @@ still add up. That is the point of the quarantine relation.
 | Page load | One `hello` and everything after it, until the next `hello` |
 | Pulse | A snapshot of game state, carried by a beat or an alarm |
 | Quarantine | The relation holding every record that failed the contract |
-| Session file | One JSONL file, written by one dev server run |
+| Session file | One JSONL file from the sink. One server process in the old format, one page load in the current one |
 | Span | One section of the render frame, such as `sim` or `hud` |
 | `srv` | The arrival timestamp the sink writes. The one clock the page cannot set |
 | Trace summary | Per-span frame timings over a window of up to 120 frames |

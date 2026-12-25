@@ -41,9 +41,9 @@ SELECT runs::INTEGER              AS runs,
        avg_run_wall_s,
        avg_run_sim_s,
        max_run_wall_s,
-       min_kills::INTEGER         AS min_kills,
-       max_kills::INTEGER         AS max_kills,
-       avg_kills
+       min_kills::INTEGER         AS min_crows,
+       max_kills::INTEGER         AS max_crows,
+       avg_kills           AS avg_crows
 FROM game_summary
 ```
 
@@ -81,7 +81,7 @@ SELECT run_id,
        maps_visited::INTEGER AS maps,
        duration_s      AS wall_s,
        sim_active_s    AS playing_s,
-       kills::INTEGER  AS kills,
+       kill_events::INTEGER AS kills,
        outcome
 FROM fact_run
 ORDER BY started_srv
@@ -119,8 +119,8 @@ SELECT character_key AS character,
        description,
        runs::INTEGER AS runs,
        sim_active_s  AS playing_s,
-       best_kills::INTEGER AS best_kills,
-       avg_kills
+       best_kills::INTEGER AS best_crows,
+       avg_kills           AS avg_crows
 FROM character_usage
 ```
 
@@ -143,18 +143,17 @@ display(Inputs.table(chars));
 
 ## 4. How do the boss fights end?
 
-No column here claims a boss died at the player's hands. The recorder emits
-no defeat event, and the `win` state never occurs in this sample. So the pipeline reports the state
-that followed each fight, and calls a reward screen `progressed`. That is the
-closest available proxy for a defeat, and it is a proxy rather than evidence.
+The game emits `BOSS_DEATH_START` when a boss falls. The pipeline places that
+event inside the fight it belongs to and calls the fight `defeated`. An earlier
+version of this page said the game records no defeat. That was wrong. The event
+was in the log, and the pipeline did not read it.
 
 ```sql echo id=bosses
 SELECT boss_key AS boss,
        description,
        encounters::INTEGER AS encounters,
-       progressed::INTEGER AS progressed,
+       defeated::INTEGER   AS defeated,
        died::INTEGER       AS died,
-       won::INTEGER        AS won,
        unresolved::INTEGER AS unresolved
 FROM boss_encounters_by_kind
 ```
@@ -168,8 +167,8 @@ const totals = bosses.toArray?.() ?? Array.from(bosses);
 const sum = (k) => totals.reduce((a, r) => a + Number(r[k] ?? 0), 0);
 display(html`<div class="grid grid-cols-3">
   <div class="card"><h2>Boss fights</h2><span class="big">${sum("encounters")}</span></div>
-  <div class="card"><h2>Reached a reward screen</h2><span class="big">${sum("progressed")}</span></div>
-  <div class="card"><h2>Ended in death</h2><span class="big">${sum("died")}</span></div>
+  <div class="card"><h2>Boss defeated</h2><span class="big">${sum("defeated")}</span></div>
+  <div class="card"><h2>Player died</h2><span class="big">${sum("died")}</span></div>
 </div>`);
 ```
 
@@ -183,7 +182,7 @@ SELECT outcome,
        runs::INTEGER AS runs,
        avg_wall_s,
        avg_sim_s,
-       best_kills::INTEGER AS best_kills
+       best_kills::INTEGER AS best_crows
 FROM run_outcomes
 ```
 
@@ -200,7 +199,6 @@ declines to guess one.
 The sample is small, and the cards above count it. Read the shapes, not the
 averages.
 
-Two limits come from the wire format rather than the sample size. There is no
-boss defeat event, so `progressed` is the strongest word available. There is no
-stage grain, so a run that walks three maps reports the span it covered and not
+One limit comes from the pipeline rather than the sample size. No table has a
+row per stage yet. A run that walks three maps reports the span it covered, not
 a row per map.

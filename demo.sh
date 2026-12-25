@@ -130,7 +130,7 @@ run_gold () {
   echo "  -- what happened in the game --"
   duckdb "$DB" -c "SELECT runs, characters_played, avg_run_sim_s, max_kills FROM game_summary;"
   echo "  -- and how the boss fights ended --"
-  duckdb "$DB" -c "SELECT boss_key, encounters, progressed, died FROM boss_encounters_by_kind;"
+  duckdb "$DB" -c "SELECT boss_key, encounters, defeated, died, unresolved FROM boss_encounters_by_kind;"
   done_in
 }
 

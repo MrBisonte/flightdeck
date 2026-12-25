@@ -9,6 +9,7 @@ sql:
   clock_skew: ./data/curated/clock_skew.parquet
   contract_cap_history: ./data/curated/contract_cap_history.parquet
   contract_reconciliation: ./data/curated/contract_reconciliation.parquet
+  dim_map: ./data/curated/dim_map.parquet
   dimension_coverage: ./data/curated/dimension_coverage.parquet
   error_report: ./data/curated/error_report.parquet
   fact_boss_encounter: ./data/curated/fact_boss_encounter.parquet
@@ -34,6 +35,7 @@ sql:
   sessions: ./data/curated/sessions.parquet
   spans: ./data/curated/spans.parquet
   srv_gaps: ./data/curated/srv_gaps.parquet
+  unknown_values: ./data/curated/unknown_values.parquet
   warehouse_manifest: ./data/curated/warehouse_manifest.parquet
 ---
 
@@ -87,7 +89,7 @@ const query = view(Inputs.textarea({
   rows: 5,
   width: "100%",
   submit: "Run",
-  value: "SELECT run_seq, character_key, duration_s, kills\nFROM fact_run\nORDER BY duration_s DESC\nLIMIT 10"
+  value: "SELECT run_seq, character_key, duration_s, kill_events\nFROM fact_run\nORDER BY duration_s DESC\nLIMIT 10"
 }));
 ```
 

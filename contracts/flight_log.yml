@@ -2,32 +2,58 @@
 #
 # Source of truth: docs/playbooks/monitored-playtest.md in the crow-archer
 # repository, which documents the wire format the recorder and sink implement.
-# The enum members also exist as reference dimensions under fixtures/reference/,
-# and tests/test_contract.py asserts the two never drift apart.
+# The members of each list come from contracts/game_schema.json, a copy of the
+# file crow-archer generates from its own source. The state, mode, map, char and
+# boss members also exist as reference files under fixtures/reference/, with a
+# description each. tests/test_contract.py names every value the three disagree
+# on.
 #
-# Enforcement: pipeline/10_typed.sql. A row that violates any rule below is
-# written to the quarantine relation with a reason. Nothing is silently dropped.
+# Enforcement: pipeline/10_typed.sql. Two answers, and nothing is dropped.
+#
+#   A broken record goes to quarantine with a reason and leaves every clean
+#   relation. Broken means: a required field is missing, a cap is passed, or an
+#   invariant does not hold.
+#   An unknown value is flagged. The record stays in every relation, and
+#   unknown_values names the value. Unknown means: not in the enums below.
 
 version: 1
 
 record_kinds: [hello, beat, alarm, err, bye]
 
+# Missing means absent or null. pipeline/10_typed.sql repeats this block as the
+# contract_required_fields table, and tests/test_contract_enforcement.py leaves
+# out each field in turn.
 required_fields:
   all:   [kind, srv]
   hello: [wall, href, ua, dpr]
-  beat:  [wall, perf, raf, vis, pulse, events]
+  beat:  [wall, perf, raf, vis, events]
   alarm: [class, wall, perf, pulse, blockers, trace, events]
-  err:   [wall, msg, stack, events]
+  err:   [wall, msg, events]
   bye:   [wall, events]
 
+# Fields a record may leave out. The column then reads NULL.
+optional_fields:
+  beat:
+    pulse: null until the game has started
+    dropped: present only when a beat had to cut events
+  err:
+    stack: absent when the page throws something that is not an Error
+  # Absent on a recording made before the field existed.
+  hello:
+    build: package version, then +, then the short commit
+    notice: version of the publication notice the player saw
+
 enums:
+  # The event types are not repeated here. contracts/game_schema.json holds all
+  # 84, and pipeline/10_typed.sql reads them from that file.
   # 15 application states, the values the render dispatch branches on.
   state: [menu, charselect, mapselect, controls, playing, stage_intro,
           boss_entrance, boss_fight, paused, chooser, inventory, talents,
           gameover, win, multiplayer]
   mode: [brawl, waves, siege]
+  map: [forest, castle, maze, cavern, bastion]
   char: [archer, wizard, knight, ranger, sapper]
-  boss: [crowking, dark_archer, dark_knight, minotaur]   # nullable
+  boss: [crowking, dark_archer, dark_knight, minotaur, commander]   # nullable
   alarm_class: [loop-dead, logic-freeze, no-frames]
   trace_level: [off, time, ops]
   visibility: [visible, hidden]
@@ -61,6 +87,7 @@ units:
   perf:                     {unit: page_ms,  source: "src/dev/flight-recorder.ts: Math.round(performance.now())"}
   raf:                      {unit: count,    source: "src/dev/flight-recorder.ts: animation frames since the recorder started"}
   dpr:                      {unit: ratio,    source: "src/dev/flight-recorder.ts: devicePixelRatio"}
+  notice:                   {unit: ordinal,  source: "src/dev/flight-recorder.ts: version of the publication notice"}
   dropped:                  {unit: count,    source: "src/dev/flight-recorder.ts: events cut by MAX_EVENTS_PER_BEAT"}
   pulse.t:                  {unit: sim_s,    source: "src/dev/flight-recorder.ts: Pulse.t"}
   pulse.lastTs:             {unit: page_ms,  source: "src/dev/flight-recorder.ts: Pulse.lastTs, the frame clock of the game loop"}
@@ -102,13 +129,23 @@ caps:
     - {value: 1000000, valid_from: "2026-08-31T05:47:22Z"}
 
 invariants:
+  # reason is the value quarantine carries for a record that breaks the rule.
+  #
+  # The raw layer reads a value of the wrong type as NULL. So a required field
+  # that holds one is a missing field, and a line that is not JSON has no srv.
+  #
   # srv is stamped by the server on arrival, so it is the only clock the page
-  # cannot influence. It must be present and must not go backwards within a
-  # session file.
+  # cannot influence.
+  #
+  # No rule says srv never goes backwards, because the file cannot prove it. srv
+  # is the only record of the arrival order, so a check that sorts on srv always
+  # passes. The line order is the order the writes finished, not the order the
+  # records arrived: the sink stamps a record first and appends it after. One
+  # line in 100319 local records sits 1 ms out of order for that reason.
   - name: srv_present
     rule: srv IS NOT NULL
-  - name: srv_monotonic_per_session
-    rule: srv >= lag(srv) within session_id ordered by arrival
+    reason: srv_missing
   # A page load opens with hello. Records before the first hello are orphans.
-  - name: page_load_opens_with_hello
-    rule: page_load_seq >= 1
+  - name: file_opens_with_hello
+    rule: a hello record arrived in the session file before this record, or is it
+    reason: orphan_record_no_hello

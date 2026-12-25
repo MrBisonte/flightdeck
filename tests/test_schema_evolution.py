@@ -13,7 +13,7 @@ import shutil
 import duckdb
 import pytest
 
-from helpers import write_log
+from helpers import page_load_hash, write_log
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RAW_SQL = (ROOT / "pipeline" / "00_raw.sql").read_text(encoding="utf-8")
@@ -60,7 +60,7 @@ def test_new_format_uses_the_recorders_own_client_id(run_pipeline):
     rows = con.execute(
         "SELECT client_id, has_native_client_id FROM sessions"
     ).fetchall()
-    assert rows == [("abc-123", True)]
+    assert rows == [(page_load_hash("abc-123"), True)]
 
 
 def test_old_format_derives_a_client_id_and_says_so(run_pipeline):
@@ -86,7 +86,7 @@ def test_both_generations_in_one_run(run_pipeline):
     ).fetchall()
     assert len(rows) == 2
     assert rows[0][1] is False and rows[0][0].endswith("#1")
-    assert rows[1] == ("new-gen", True)
+    assert rows[1] == (page_load_hash("new-gen"), True)
 
 
 def test_the_contract_still_reconciles_on_a_new_format_log(run_pipeline):
@@ -105,15 +105,15 @@ def test_an_orphan_goodbye_is_quarantined_not_dropped(run_pipeline):
     assert con.execute("SELECT reconciles FROM contract_reconciliation").fetchone()[0] is True
 
 
-def test_a_state_outside_the_contract_is_quarantined(run_pipeline):
+def test_a_state_outside_the_contract_is_flagged_and_kept(run_pipeline):
     records = session(with_cid="abc-123")
     records[1]["pulse"]["state"] = "not_a_real_state"
     con = run_pipeline(records)
 
-    rows = con.execute(
-        "SELECT relation, reason, detail FROM quarantine WHERE reason LIKE 'state%'"
-    ).fetchall()
-    assert rows == [("pulses", "state_not_in_contract", "state=not_a_real_state")]
+    assert con.execute("SELECT field, value, records FROM unknown_values").fetchall() \
+        == [("state", "not_a_real_state", 1)]
+    assert con.execute("SELECT count(*) FROM quarantine").fetchone() == (0,)
+    assert con.execute("SELECT count(*) FROM pulses").fetchone() == (1,)
 
 
 def test_a_beat_over_the_event_cap_is_quarantined(run_pipeline):
@@ -132,11 +132,11 @@ def test_a_beat_over_the_event_cap_is_quarantined(run_pipeline):
 def test_a_uuid_client_id_is_read_as_text(run_pipeline):
     """crypto.randomUUID output must not change the column type.
 
-    The JSON reader infers UUID for a value that looks like one. The recorder's
-    fallback id, used where the context is not secure, is a plain string. Two
-    captures would then produce Parquet partitions with different types for the
-    same column, and a read across them fails. The raw layer casts, so both
-    land as text.
+    A reader that infers types makes a UUID of a value that looks like one. The
+    recorder's fallback id, used where the context is not secure, is a plain
+    string. Two captures would then produce Parquet partitions with different
+    types for the same column. The raw layer names the type, so both land as
+    text.
     """
     con = run_pipeline(session(with_cid="00a71a80-8ac9-4ecd-8b7d-c2998328d48f"))
 
@@ -148,7 +148,7 @@ def test_a_uuid_client_id_is_read_as_text(run_pipeline):
     client_id, native = con.execute(
         "SELECT client_id, has_native_client_id FROM sessions"
     ).fetchone()
-    assert client_id == "00a71a80-8ac9-4ecd-8b7d-c2998328d48f"
+    assert client_id == page_load_hash("00a71a80-8ac9-4ecd-8b7d-c2998328d48f")
     assert native is True
 
 
@@ -163,7 +163,8 @@ def test_uuid_and_fallback_ids_coexist(run_pipeline):
     con = run_pipeline(first + second)
     ids = [r[0] for r in con.execute(
         "SELECT client_id FROM sessions ORDER BY page_load_seq").fetchall()]
-    assert ids == ["00a71a80-8ac9-4ecd-8b7d-c2998328d48f", "cid-m1x2y3-ab12cd34"]
+    assert ids == [page_load_hash("00a71a80-8ac9-4ecd-8b7d-c2998328d48f"),
+                   page_load_hash("cid-m1x2y3-ab12cd34")]
 
 
 def interleaved() -> list[dict]:
@@ -208,7 +209,8 @@ def test_two_page_loads_at_once_are_two_page_loads(run_pipeline):
     rows = con.execute(
         "SELECT page_load_seq, client_id, count(*) "
         "FROM clean GROUP BY ALL ORDER BY page_load_seq").fetchall()
-    assert [(seq, cid) for seq, cid, _ in rows] == [(1, "idle-tab"), (2, "player")]
+    assert [(seq, client) for seq, client, _ in rows] \
+        == [(1, page_load_hash("idle-tab")), (2, page_load_hash("player"))]
 
 
 def test_page_load_seq_ranks_by_when_each_client_opened(run_pipeline):
@@ -216,7 +218,7 @@ def test_page_load_seq_ranks_by_when_each_client_opened(run_pipeline):
     con = run_pipeline(interleaved())
     first, = con.execute(
         "SELECT client_id FROM clean WHERE page_load_seq = 1 LIMIT 1").fetchone()
-    assert first == "idle-tab"
+    assert first == page_load_hash("idle-tab")
 
 
 def test_a_state_belongs_to_the_client_that_reported_it(run_pipeline):
@@ -225,3 +227,23 @@ def test_a_state_belongs_to_the_client_that_reported_it(run_pipeline):
     states = dict(con.execute(
         "SELECT page_load_seq, count(DISTINCT state) FROM pulses GROUP BY 1").fetchall())
     assert states == {1: 1, 2: 1}
+
+
+def test_an_alarm_raised_while_a_key_is_held_loads(run_pipeline):
+    """heldKeys names the keys down when the alarm fired. The raw layer once took
+    its type from an empty list, read it as JSON, and the first real key name
+    stopped the whole run."""
+    hello, beat, bye = session(with_cid="abc-123")
+    alarm = {
+        "kind": "alarm", "class": "logic-freeze", "wall": 1_788_000_001_500,
+        "perf": 1500, "pulse": beat["pulse"],
+        "blockers": {"frozen": 0, "charging": False, "dashing": 0, "buried": False,
+                     "snipeKeyHeld": False, "snipeKeyName": "Shift",
+                     "heldKeys": ["d", "Shift"], "x": 80, "y": 528,
+                     "state": "playing", "char": "archer", "map": "forest"},
+        "trace": {"level": "off", "frames": 0, "spans": {}},
+        "events": [], "srv": 1_788_000_001_501, "cid": "abc-123",
+    }
+    con = run_pipeline([hello, beat, alarm, bye])
+
+    assert con.execute("SELECT held_key_count FROM blockers").fetchall() == [(2,)]

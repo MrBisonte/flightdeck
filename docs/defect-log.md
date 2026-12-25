@@ -4,24 +4,22 @@ Every defect found while building this repository: what broke, why, and what
 fixed it.
 
 The log exists because a pipeline that finds problems in
-data has to account for the problems in its own build. This log lists seventeen
-defects. The sixteen in this repository are closed. The seventeenth is in the
-game this pipeline reads. That project owns the fix.
+data has to account for the problems in its own build. This log lists twenty-six
+defects. All of them are closed.
 
 ## Summary
 
 | Severity | Count | Meaning |
 |---|---|---|
-| High | 10 | Would reach a user, break a run, or disclose information |
-| Medium | 7 | Caught inside the build, or degrades quality without breaking it |
+| High | 17 | Would reach a user, break a run, or disclose information |
+| Medium | 9 | Caught inside the build, or degrades quality without breaking it |
 
 | Category | Count |
 |---|---|
-| Data contract and schema | 4 |
+| Data contract and schema | 14 |
 | Tooling and gates | 8 |
 | Build and packaging | 2 |
 | Process | 2 |
-| Source telemetry | 1 |
 
 ## Which control caught what
 
@@ -31,22 +29,22 @@ The table shows which control earned its place.
 |---|---|---|
 | Running a gate | 3 | DEF-01, DEF-03, DEF-15 |
 | Unit or integration test | 3 | DEF-02, DEF-04, DEF-11 |
-| Live run | 5 | DEF-08, DEF-09, DEF-13, DEF-14, DEF-16 |
+| Live run | 6 | DEF-08, DEF-09, DEF-13, DEF-14, DEF-16, DEF-20 |
 | CI | 2 | DEF-05, DEF-06 |
 | Manual check | 2 | DEF-07, DEF-12 |
-| Peer review | 1 | DEF-10 |
-| Reconciling two sources | 1 | DEF-17 |
+| Peer or code review | 6 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26 |
+| Audit against the game source | 4 | DEF-17, DEF-18, DEF-19, DEF-21 |
 
 ```
    tests + gates   ->  6 defects   found before anything ran end to end
    CI              ->  2 defects   found on a clean machine, not this one
-   live run        ->  5 defects   found only by running the real path
-   review          ->  1 defect    found only by a second reader
-   reconciliation  ->  1 defect    found only by counting the same fact twice
+   live run        ->  6 defects   found only by running the real path
+   review          ->  6 defects   found only by a second reader
+   source audit    ->  4 defects   found only by reading the game's own code
 ```
 
-Only a live capture reached DEF-08, DEF-09, DEF-13, DEF-14 and DEF-16, and no
-test found them. That is the argument for running the real path rather than assuming.
+Only a live capture reached DEF-08, DEF-09, DEF-13, DEF-14, DEF-16 and DEF-20,
+and no test found them. That is the argument for running the real path rather than assuming.
 
 ## The register
 
@@ -284,27 +282,129 @@ could not appear on the committed fixtures, because one person on one machine
 never has two page loads open at once. A deployment is the case where that
 stops being true.
 
-### DEF-17. The HUD kill counter stops counting after the first stage
+### DEF-17. The site called a correct kill counter broken
 
 | Field | Detail |
 |---|---|
 | **Severity** | High |
-| **Category** | Source telemetry |
-| **Symptom** | Two runs report fewer kills than the event ring recorded for the same run. A leaderboard ranking on the counter puts both below runs they beat |
-| **Root cause** | The kill counter the game writes onto every pulse does not resume after a stage change. In the three map run the counter read 35 when the forest ended and still read 35 at the end, while 36 more `CROW_KILLED` and `SKELETON_KILLED` events fired in the castle. The two map run shows the same shape: 98 at the end of the forest, 7 more events after the stage changed, counter unchanged. Every single map run agrees exactly |
-| **Resolution** | Not fixed here. The defect is in the game, not in this pipeline, and a counter that stopped cannot be recovered from the pulses. `fact_run` publishes both claims: `kills` stays the counter and `kill_events` counts the ring. `kill_reconciliation` publishes the difference per run, `character_combat` counts events, and the Players page shows the disagreement rather than hiding it |
-| **Found by** | Reconciling two sources while building the Players page |
-| **Fixed in** | Open in crow-archer. This repository reports the defect rather than correcting it |
+| **Category** | Data contract and schema |
+| **Symptom** | The Players page reported a defect in the game: a kill counter that stops after the first stage |
+| **Root cause** | The counter on the game screen counts crows. The pipeline compared it with crow and skeleton kills together. Skeletons appear from the second stage, so the two numbers part there. The differences of 36 and 7 are the skeleton kills of those two runs |
+| **Resolution** | `run_kill_events` names the victim of each kill. `fact_run` publishes crow, skeleton and soldier kills apart. `kill_reconciliation` compares the counter with crow kills, and all eight runs agree |
+| **Found by** | Audit against the game source |
+| **Fixed in** | `47781d0` |
 
-**Note.** Nothing here may invent the missing kills, so the pipeline publishes
-the gap instead. `tests/test_gold.py` fails if a third run disagrees, or if a
-single map run ever does. Either would mean the cause is not the stage change.
-A `STAGE_CLEARED` event carrying the counter at reset would make the
-reconciliation exact per stage rather than per run.
+### DEF-18. Enemy bolts counted as the wizard's shots
+
+| Field | Detail |
+|---|---|
+| **Severity** | Medium |
+| **Category** | Data contract and schema |
+| **Symptom** | `character_combat` reported 200 wizard shots. The wizard fired 138 |
+| **Root cause** | The view counted `ICE_BOLT_FIRED` as a player weapon. Ice skeletons emit that event |
+| **Resolution** | `shots` counts `WEAPON_FIRED` only |
+| **Found by** | Audit against the game source |
+| **Fixed in** | `47781d0` |
+
+### DEF-19. The site said the game records no boss defeat
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | Four defeated bosses appeared as `progressed`, with a note that no defeat event exists |
+| **Root cause** | The game emits `BOSS_DEATH_START`. No query read it |
+| **Resolution** | `fact_boss_encounter` places the event inside the fight and reports `defeated`. Four of the nine fights carry it, and the other five do not |
+| **Found by** | Audit against the game source |
+| **Fixed in** | `85987ca` |
+
+### DEF-20. A key held during an alarm stopped the load
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | The raw step failed with a malformed JSON error on a real recording |
+| **Root cause** | `contracts/wire_schema.jsonl` declares `heldKeys` with an empty list, so DuckDB typed it as a list of JSON. A key name such as `d` is not JSON |
+| **Resolution** | The template holds one key name, so the column is a list of text |
+| **Found by** | Running the pipeline on local recordings |
+| **Fixed in** | `8bbaad7` |
+
+### DEF-21. Play newer than the contract disappeared
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | On a recording made for the test, a fight against the `commander` was missing from the boss table. Twenty soldier kills counted as zero. Twenty records were in quarantine and in the clean count at the same time |
+| **Root cause** | The boss list was a hand copy from before the game added `commander`. The boss table started from that list, so an unknown boss had no row. No query read `SOLDIER_KILLED`. An unknown value created a quarantine row, but the record stayed clean |
+| **Resolution** | `contracts/game_schema.json` carries the lists of the game, and a test compares them with the reference files. An unknown value stays in every number and appears in `unknown_values`. Quarantine holds broken records only |
+| **Found by** | Audit against the game source |
+| **Fixed in** | `81ad9ae` |
+
+### DEF-22. A wrong page clock removed every kill
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | A run on a page clock 5 s slow kept a counter of 7 and showed 0 kill events. Its boss defeat read as `unresolved` |
+| **Root cause** | An event carries the page clock. The join to a run compared it with `srv` and allowed 1.5 s |
+| **Resolution** | `events.arrived_ts` moves each event to the server clock, by `srv - wall` of the record that carried it |
+| **Found by** | Code review |
+| **Fixed in** | `6f829da` |
+
+### DEF-23. A retry of the crow king read as a broken counter
+
+| Field | Detail |
+|---|---|
+| **Severity** | Medium |
+| **Category** | Data contract and schema |
+| **Symptom** | The counter said 12 and the log held 2 crows |
+| **Root cause** | A retry puts the counter back to the 10 kills that called the boss. They belong to the run before |
+| **Resolution** | A run that opens on the boss entrance counts from its own first value |
+| **Found by** | Code review |
+| **Fixed in** | `6b5902f` |
+
+### DEF-24. The published page load id was the code that deletes a recording
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | `sessions`, `fact_run` and four more files carried the whole `cid` |
+| **Root cause** | The first 8 characters of the `cid` are the code a player quotes to have a recording deleted. `client_id` was the `cid` |
+| **Resolution** | `client_id` is a hash of the `cid`. The `cid` stays in the raw layer, which nobody publishes |
+| **Found by** | Code review |
+| **Fixed in** | `964db8c` |
+
+### DEF-25. One malformed record stopped the whole build
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | One event with text in its `id` ended the build |
+| **Root cause** | The game server takes a record from anyone. The reader inferred each type from the data, and later steps cast without a fallback |
+| **Resolution** | The raw layer reads each line under one fixed schema. A value of the wrong type reads as NULL in that record only. `tests/test_hostile_records.py` puts eleven bad values in every place of every record kind |
+| **Found by** | Code review |
+| **Fixed in** | `3e157e0` |
+
+### DEF-26. A name field published any text
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | A state or a build could hold a sentence, and the site showed it |
+| **Root cause** | The published files copied each name as sent |
+| **Resolution** | A name with a space, a slash or another such character becomes `withheld`. `unknown_values` still counts it. An error message is free text, and it still publishes |
+| **Found by** | Code review |
+| **Fixed in** | `964db8c` |
 
 ## What the log says
 
-Four patterns come out of seventeen entries.
+Four patterns come out of twenty-six entries.
 
 1. **Controls that always pass are invisible.** DEF-03, DEF-11 and DEF-15 all
    produced a green result over a check that tested less than it claimed. Each
@@ -313,11 +413,12 @@ Four patterns come out of seventeen entries.
    suite and appeared within minutes of a live capture. DEF-14 needed the path
    run twice, from two directories. DEF-16 needed two browsers at once, which
    no fixture and no test had ever arranged.
-3. **Some defects need a second reader.** DEF-10 passed every automated gate.
-   Review caught it.
-4. **Some defects are in the system you read, not the one you build.** DEF-17
-   is a game defect. The same fact arrives twice, on the pulse and on the event
-   ring. Counting the two against each other is what surfaced it.
+3. **Some defects need a second reader.** DEF-10 and DEF-22 to DEF-26 passed
+   every automated gate. Review caught them.
+4. **A difference between two sources does not name the guilty one.** DEF-17
+   blamed the game for a counter that was right. The two numbers counted
+   different things. DEF-18 and DEF-19 have the same cause: an event read by its
+   name, and never checked in the code that emits it.
 
 The pipeline this repository builds applies the same three ideas to telemetry.
 It reconciles its counts in public, it quarantines with a reason rather than

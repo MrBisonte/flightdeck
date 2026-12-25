@@ -12,7 +12,7 @@ One word has one meaning.
 |---|---|
 | **record** | One JSON object. One line in a log file |
 | **page load** | One browser page, from open to close |
-| **session file** | One file the sink writes. One file per dev server run |
+| **session file** | One file the sink writes. An old file holds one server process. A current file holds one page load |
 | **layer** | One stage of the pipeline: raw, typed, or curated |
 | **relation** | One table or one view |
 | **clock** | One source of time. The system has four |
@@ -75,7 +75,7 @@ flowchart LR
 
   rec ==>|"HTTP POST, fetch<br/>beat, push"| sink
   rec ==>|"HTTP POST, sendBeacon<br/>alarm, err, bye, push"| sink
-  log -->|"read_json<br/>JSONL, pull"| raw
+  log -->|"read_ndjson_objects<br/>JSONL, pull"| raw
   ref[("reference CSV")] -->|"read_csv<br/>CSV, pull"| typed
   pub ==>|"libpq, TCP 55432<br/>rows, push"| pg
   pub -->|"read_parquet, stdout<br/>OTLP and CloudEvents, pull"| ph
@@ -174,10 +174,11 @@ joins each gap to the tab visibility at that moment.
     1 gap of 472s while VISIBLE   ->  investigate this one
 ```
 
-## A session file is not a page load
+## A session file is not always a page load
 
-The sink creates one file per dev server run. Every page load appends to that
-same file.
+The first sink created one file per server process, and every page load appended
+to that same file. The diagram shows that case. The current sink creates one file
+per page load. The pipeline loads both.
 
 ```mermaid
 flowchart LR
@@ -194,7 +195,7 @@ The pipeline builds the real key in two ways:
 
 | Wire format | Key source | Field `has_native_client_id` |
 |---|---|---|
-| New | `cid`, minted by the recorder | `true` |
+| New | A hash of `cid`, which the recorder mints. The `cid` stays in the raw layer | `true` |
 | Old | Count of `hello` records in the file | `false` |
 
 The fixtures use the old format and live captures use the new one. The pipeline
@@ -212,7 +213,8 @@ flowchart LR
 ```
 
 The pipeline drops nothing. A bad record moves to `quarantine`, and each row
-there carries the reason.
+there carries the reason. A record with a value the contract does not know is not
+broken. It stays in every number, and `unknown_values` names the value.
 
 The counts must reconcile:
 
@@ -323,7 +325,7 @@ code that moves the data. This table names the mechanism it uses.
 | Edge | Mechanism |
 |---|---|
 | session file to `fixtures/raw` | `sanitize_flightlog.py` reads and writes local files. No network |
-| `fixtures/raw` to `warehouse/raw` | DuckDB `read_json`, then `COPY` to Parquet, in one process |
+| `fixtures/raw` to `warehouse/raw` | DuckDB `read_ndjson_objects`, then `COPY` to Parquet, in one process |
 | `fixtures/reference` to the entities | DuckDB `read_csv`, in the same process |
 | raw to entities to views to gold | DuckDB SQL over one database file. Nothing crosses a socket |
 | gold to `warehouse/curated` | `COPY` to local disk, Parquet, ZSTD |

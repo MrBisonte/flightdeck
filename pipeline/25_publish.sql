@@ -5,7 +5,7 @@
 -- a Snowflake COPY INTO, with no engine in the middle claiming ownership of the
 -- data.
 
--- The publish decision on the origin, and the only place it is taken.
+-- The publish decision on the origin, and the only file it is taken in.
 --
 -- This directory is the public boundary. Everything to the left of it sits on
 -- one disk, so the typed layer holds the origin a session really came from.
@@ -42,6 +42,11 @@ COPY (SELECT * FROM session_context)    TO 'warehouse/curated/session_context.pa
 -- clean data without being able to see what was held back has no way to judge
 -- how complete it is.
 COPY (SELECT * FROM quarantine)         TO 'warehouse/curated/quarantine.parquet'         (FORMAT PARQUET, COMPRESSION ZSTD);
+-- The values the contract does not know, from the records it kept. An unlisted
+-- origin names a host nobody decided to publish, so the row stays and the value
+-- does not, which is the decision taken on sessions.origin above.
+COPY (SELECT * REPLACE (CASE WHEN field = 'origin' THEN 'withheld' ELSE value END AS value)
+        FROM unknown_values)            TO 'warehouse/curated/unknown_values.parquet'     (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM incident_timeline)  TO 'warehouse/curated/incident_timeline.parquet'  (FORMAT PARQUET, COMPRESSION ZSTD);
 
 -- Metadata about the warehouse itself, not analytics over it. The site reads
@@ -60,6 +65,9 @@ COPY (SELECT * FROM game_summary)            TO 'warehouse/curated/game_summary.
 COPY (SELECT * FROM character_usage)         TO 'warehouse/curated/character_usage.parquet'         (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM boss_encounters_by_kind) TO 'warehouse/curated/boss_encounters_by_kind.parquet' (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM run_outcomes)            TO 'warehouse/curated/run_outcomes.parquet'            (FORMAT PARQUET, COMPRESSION ZSTD);
+-- dim_map ships because no view below carries a map description. The character
+-- and boss descriptions travel in character_usage and boss_encounters_by_kind.
+COPY (SELECT * FROM dim_map)                 TO 'warehouse/curated/dim_map.parquet'                 (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM contract_cap_history)    TO 'warehouse/curated/contract_cap_history.parquet'    (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM app_state_history)       TO 'warehouse/curated/app_state_history.parquet'       (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM reference_history)       TO 'warehouse/curated/reference_history.parquet'       (FORMAT PARQUET, COMPRESSION ZSTD);

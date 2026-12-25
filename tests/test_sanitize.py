@@ -254,3 +254,14 @@ def test_a_live_capture_keeps_a_withheld_origin_in_href_only():
     assert rec["msg"] == f"failed on {MASK}/a.js and {public}/b.js"
     assert rec["events"][0]["message"] == f"retry {MASK}/a.js"
     assert sanitize_live_record(dict(rec)) == rec
+
+
+def test_a_live_capture_keeps_the_game_server_origin():
+    """The deployed game server is public. Its host may publish everywhere, in
+    href and in free text."""
+    server = "https://crow-archer.fly.dev"
+    rec = sanitize_live_record({"kind": "hello", "ua": "Chrome", "href": server + "/?rec=1",
+                                "msg": "failed at " + server + "/game.js:1:2"})
+    assert rec["href"] == server + "/?rec=1"
+    assert rec["msg"] == "failed at " + server + "/game.js:1:2"
+    assert server in publishable_origins()

@@ -78,17 +78,18 @@ that throttling does not explain.
 | `loss_accounting` | How much telemetry did the system lose? |
 | `dimension_coverage` | Which documented values did nobody play? |
 | `quarantine` | Which records failed the contract, and why? |
+| `unknown_values` | Which values did the game send that the contract does not know? |
 | `sessions` | Which deployment did each page load come from? |
 | `fact_run` | What happened in one run, at the run grain rather than the page load? |
 | `character_usage` | Which characters do players pick, and how many kills do they get? |
-| `reference_history` | What did the playbook say about this character before, and when did it change? |
+| `reference_history` | What did the playbook say about this character, boss or map before, and when did it change? |
 | `reference_governance` | How much of the reference data is under version control, per dimension? |
 | `run_pulse` | What did a run look like, second by second? |
 | `run_scorecard` | Who scored most, and how fast? |
 | `run_kill_events` | When did each kill land, to the millisecond? |
 | `kill_bursts` | How many kills landed in one hit? |
 | `kill_streaks` | How many kills chained inside a second? |
-| `kill_reconciliation` | Do the HUD counter and the event ring agree? |
+| `kill_reconciliation` | Does the HUD counter agree with the crow kills in the event ring? |
 | `run_funnel` | How far did each run get? |
 | `character_combat` | How does each character fight? |
 
@@ -97,7 +98,7 @@ that throttling does not explain.
 | Path | Content |
 |---|---|
 | `contracts/flight_log.yml` | The data contract: enums, caps, required fields |
-| `contracts/wire_schema.jsonl` | One record of each kind. Fixes the column set |
+| `contracts/wire_schema.jsonl` | One full record of each kind. A test checks that the raw layer names every field in it |
 | `fixtures/raw/` | Four real sessions, sanitized |
 | `fixtures/reference/` | The documented domain as CSV, the second source, plus the origins a capture may keep |
 | `pipeline/` | The seven pipeline steps, in order |

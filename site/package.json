@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "pin-mermaid": "node -e \"fs.mkdirSync('src/.observablehq/cache/_npm/mermaid@12.4.0',{recursive:true})\"",
+    "predev": "npm run pin-mermaid",
     "dev": "observable preview",
+    "prebuild": "npm run pin-mermaid",
     "build": "observable build",
     "clean": "node -e \"fs.rmSync('src/.observablehq/cache/data',{recursive:true,force:true})\""
   },

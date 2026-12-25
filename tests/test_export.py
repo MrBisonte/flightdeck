@@ -20,6 +20,8 @@ import types
 
 import pytest
 
+from helpers import Recording
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CURATED = ROOT / "warehouse" / "curated"
 
@@ -133,6 +135,13 @@ def test_cloudevent_ids_are_unique(export, con):
     assert len(ids) == len(set(ids))
 
 
+def test_the_metrics_report_flagged_records(export, con):
+    """A flagged record writes no quarantine log, so the gauge is the signal a
+    backend can alert on."""
+    metrics = export.build_otlp_metrics(con)["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]
+    assert "flightdeck.records.flagged" in [m["name"] for m in metrics]
+
+
 # --------------------------------------------------------------------------
 # The payload set
 # --------------------------------------------------------------------------
@@ -156,3 +165,18 @@ def test_the_exporter_opens_no_socket():
     for banned in ("import requests", "import socket", "import urllib",
                    "from urllib", "http.client"):
         assert banned not in source, f"{banned} would break the no-network promise"
+
+
+def test_a_held_back_record_with_no_arrival_time_exports(export, warehouse_of, monkeypatch):
+    """srv is the field it was held back for, so the log record has no time. An
+    absent time is valid OTLP, and a crash would lose every other record."""
+    recording = Recording()
+    del recording.beat()["srv"]
+    con = warehouse_of(recording)
+    curated = pathlib.Path("warehouse/curated").resolve()
+    curated.mkdir()
+    con.execute((ROOT / "pipeline" / "25_publish.sql").read_text(encoding="utf-8"))
+    monkeypatch.setitem(export.build_otlp_logs.__globals__, "CURATED", curated)
+    [record] = export.build_otlp_logs(con)["resourceLogs"][0]["scopeLogs"][0]["logRecords"]
+    assert "timeUnixNano" not in record
+    assert record["body"] == {"stringValue": "srv IS NULL"}
