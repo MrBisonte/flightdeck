@@ -170,3 +170,23 @@ def test_a_wrong_page_clock_changes_no_count(warehouse_of, skew_ms):
     con = warehouse_of(recording)
     assert con.execute("SELECT kills, kill_events FROM fact_run").fetchall() == [(4, 4)]
     assert con.execute("SELECT outcome FROM fact_boss_encounter").fetchall() == [("defeated",)]
+
+
+def test_the_scorecard_times_a_kill_in_the_second_of_the_death(warehouse_of):
+    """The counter reaches 50 on the beat after the run, so the run reached it at its end."""
+    recording = Recording()
+    recording.beat(kills=40)
+    recording.beat(kills=48)
+    recording.beat("CROW_KILLED", "CROW_KILLED", "GAME_OVER", state="gameover", kills=50)
+    con = warehouse_of(recording)
+    assert con.execute("SELECT kills, t_50_kills_s = duration_s, rank_by_50_kills "
+                       "FROM run_scorecard").fetchall() == [(50, True, 1)]
+
+
+def test_an_event_with_no_time_is_in_no_run_and_no_stage(warehouse_of):
+    recording = Recording()
+    recording.beat("CROW_KILLED", recording.event("CROW_KILLED") | {"timestamp": None}, kills=2)
+    recording.beat(kills=2)
+    con = warehouse_of(recording)
+    assert con.execute("SELECT (SELECT sum(kill_events) FROM fact_run), "
+                       "(SELECT sum(kill_events) FROM fact_stage)").fetchone() == (1, 1)

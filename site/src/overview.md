@@ -98,8 +98,8 @@ there means an event never arrived.
 
 ```sql echo id=loss
 SELECT events_received::INTEGER         AS received,
-       ids_expected::INTEGER            AS expected,
-       events_lost_by_id_gap::INTEGER   AS lost,
+       ids_expected::DOUBLE             AS expected,
+       events_lost_by_id_gap::DOUBLE    AS lost,
        peak_events_in_one_beat::INTEGER AS peak,
        cap_events_per_beat::INTEGER     AS cap,
        peak_pct_of_cap                  AS pct_of_cap

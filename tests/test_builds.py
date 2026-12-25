@@ -89,3 +89,10 @@ def test_equal_faults_of_one_build_are_one_row(warehouse_of):
                        "FROM build_incidents ORDER BY build_seq, incident, what").fetchall()
     assert rows == [(NEW, "alarm", "loop-dead", None, 1, 1), (NEW, "error", "Error: x", "a.ts:1:2", 3, 2),
                     (OLD, "error", "Error: x", "a.ts:1:2", 1, 1)]
+
+
+def test_home_names_the_newest_version_and_counts_versions_only(warehouse_of):
+    """The last page load is no version, and the one before it is an old page in a cache."""
+    con = warehouse_of(play("page-old", 0, build=OLD), play("page-new", 1, build=NEW),
+                       play("page-cached", 2, build=OLD), play("page-text", 3, build="see my site"))
+    assert con.execute("SELECT builds, latest_build FROM home_facts").fetchone() == (2, NEW)

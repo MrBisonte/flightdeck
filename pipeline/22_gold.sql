@@ -229,6 +229,9 @@ ORDER BY is_total, dimension;
 -- build_seq is the order the versions first arrived in. A version has no other
 -- order: the part after the + is a commit.
 --------------------------------------------------------------------------------
+CREATE OR REPLACE MACRO names_a_version(build) AS
+    build NOT IN ('before versions', 'no hello record', 'withheld');
+
 CREATE OR REPLACE TABLE page_load_build AS
 WITH opened AS (
     SELECT session_id, page_load_seq, min(srv) AS first_srv, max(srv) AS last_srv
@@ -368,9 +371,10 @@ WINDOW opening AS (PARTITION BY session_id, page_load_seq, run_seq ORDER BY srv,
 --------------------------------------------------------------------------------
 CREATE OR REPLACE MACRO page_clock_tolerance_ms() AS 1500;
 
--- How far a moment sits outside a span of time, both on the server clock. 0 inside it.
+-- How far a moment sits outside a span of time, both on the server clock. 0 inside it,
+-- NULL for an event that names no moment, which a join on it then leaves out.
 CREATE OR REPLACE MACRO ms_outside(ts, first_srv, last_srv) AS
-    greatest(first_srv - ts, ts - last_srv, 0);
+    CASE WHEN ts IS NOT NULL THEN greatest(first_srv - ts, ts - last_srv, 0) END;
 
 CREATE OR REPLACE VIEW run_events AS
 WITH runs AS (
@@ -840,15 +844,26 @@ WITH timed AS (
            kills - coalesce(lag(kills) OVER (PARTITION BY run_id ORDER BY srv), 0) AS kills_this_beat
     FROM run_pulse
 ),
-marks AS (
+seen AS (
     SELECT run_id,
            min(CASE WHEN kills >= 1  THEN t_s END)             AS t_first_kill_s,
            min(CASE WHEN kills >= 50 THEN t_s END)             AS t_50_kills_s,
            min(CASE WHEN state = 'boss_fight' THEN t_s END)    AS t_boss_s,
            max(kills_this_beat)                                AS max_kills_one_beat,
+           max(kills)                                          AS kills_on_beats,
            max(hp) - min(hp)                                   AS hp_lost
     FROM timed
     GROUP BY run_id
+),
+-- fact_run.kills holds the kills of the second in which the player dies, and no beat
+-- of the run carries them. Their time is the end of the run.
+marks AS (
+    SELECT s.run_id, s.t_boss_s, s.hp_lost,
+           coalesce(s.t_first_kill_s, CASE WHEN f.kills >= 1  THEN f.duration_s END) AS t_first_kill_s,
+           coalesce(s.t_50_kills_s,   CASE WHEN f.kills >= 50 THEN f.duration_s END) AS t_50_kills_s,
+           greatest(s.max_kills_one_beat, f.kills - s.kills_on_beats)                AS max_kills_one_beat
+    FROM seen s
+    JOIN fact_run f USING (run_id)
 )
 SELECT CAST(rank() OVER (ORDER BY f.kill_events DESC, f.sim_active_s) AS INTEGER) AS rank_by_kills,
        f.run_id,
@@ -1540,10 +1555,13 @@ SELECT CAST(c.landed_records AS INTEGER)      AS landed_records,
        (SELECT CAST(count(*) AS INTEGER) FROM srv_gaps
          WHERE coalesce(prev_vis, '') <> 'hidden' AND coalesce(vis, '') <> 'hidden')
                                                             AS unexplained_gaps,
-       CAST(coalesce(l.events_received, 0) AS INTEGER)       AS events_received,
-       CAST(coalesce(l.events_lost_by_id_gap, 0) AS INTEGER) AS events_lost,
+       CAST(coalesce(l.events_received, 0) AS BIGINT)       AS events_received,
+       -- BIGINT, because the page sends the ids and two of them can be far apart.
+       CAST(coalesce(l.events_lost_by_id_gap, 0) AS BIGINT) AS events_lost,
        (SELECT CAST(count(*) AS INTEGER) FROM unknown_values) AS unknown_values,
        (SELECT CAST(count(DISTINCT build) AS INTEGER) FROM page_load_build
-         WHERE build NOT IN ('before versions', 'no hello record')) AS builds,
-       (SELECT arg_max(build, first_srv) FROM page_load_build) AS latest_build
+         WHERE names_a_version(build)) AS builds,
+       -- The version that arrived last. The newest page load can be an old page in a cache.
+       (SELECT arg_max(build, build_seq) FROM page_load_build
+         WHERE names_a_version(build)) AS latest_build
 FROM contract_reconciliation c, warehouse_manifest m, game_summary g, loss_accounting l;
