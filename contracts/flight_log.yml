@@ -20,6 +20,13 @@ required_fields:
   err:   [wall, msg, stack, events]
   bye:   [wall, events]
 
+# Fields a record may leave out. A recording made before the field existed has
+# none, and the column reads NULL.
+optional_fields:
+  hello:
+    build: package version, then +, then the short commit
+    notice: version of the publication notice the player saw
+
 enums:
   # 15 application states, the values the render dispatch branches on.
   state: [menu, charselect, mapselect, controls, playing, stage_intro,
@@ -61,6 +68,7 @@ units:
   perf:                     {unit: page_ms,  source: "src/dev/flight-recorder.ts: Math.round(performance.now())"}
   raf:                      {unit: count,    source: "src/dev/flight-recorder.ts: animation frames since the recorder started"}
   dpr:                      {unit: ratio,    source: "src/dev/flight-recorder.ts: devicePixelRatio"}
+  notice:                   {unit: ordinal,  source: "src/dev/flight-recorder.ts: version of the publication notice"}
   dropped:                  {unit: count,    source: "src/dev/flight-recorder.ts: events cut by MAX_EVENTS_PER_BEAT"}
   pulse.t:                  {unit: sim_s,    source: "src/dev/flight-recorder.ts: Pulse.t"}
   pulse.lastTs:             {unit: page_ms,  source: "src/dev/flight-recorder.ts: Pulse.lastTs, the frame clock of the game loop"}

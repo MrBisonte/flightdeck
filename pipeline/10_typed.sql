@@ -2,10 +2,11 @@
 --
 -- Two ideas carry this layer.
 --
--- 1. A session file is not a page load. The sink writes one file per dev server
---    run, and a single file holds every page load that happened during it. The
---    fixtures hold 16 hello records across 3 files. Event ids restart at 1 on
---    every page load, so the file name alone cannot key anything. client_id is
+-- 1. A session file is not always a page load. The first sink wrote one file per
+--    server process, and one such file holds every page load that happened
+--    during it. The fixtures hold 17 hello records across 4 files. Event ids
+--    restart at 1 on every page load, so the file name cannot key anything. The
+--    current sink writes one file per page load, and both kinds load. client_id is
 --    the page load's identity, from the recorder's own cid; page_load_seq ranks
 --    those clients by when each one first arrived.
 --
@@ -92,6 +93,8 @@ CREATE OR REPLACE MACRO cap(n) AS
 --
 -- Ranking each client by its first arrival keeps the column meaning what its
 -- name says, and keeps the numbers 1, 2, 3 in the order the page loads opened.
+-- Two that opened in the same millisecond are told apart by client_id. Their
+-- files share the time in the name, so they also share a session_id.
 CREATE OR REPLACE VIEW landed AS
 WITH counted AS (
     SELECT
@@ -121,7 +124,8 @@ SELECT
     * EXCLUDE (client_first_srv, hellos_so_far),
     -- INTEGER, not the HUGEINT a window function returns by default. A HUGEINT
     -- lands as DOUBLE in Parquet, so every consumer downstream casts it back.
-    CAST(dense_rank() OVER (PARTITION BY session_id ORDER BY client_first_srv) AS INTEGER)
+    CAST(dense_rank() OVER (PARTITION BY session_id ORDER BY client_first_srv, client_id)
+         AS INTEGER)
         AS page_load_seq,
     hellos_so_far = 0 AS precedes_first_hello,
     cid IS NOT NULL AS has_native_client_id
@@ -212,7 +216,11 @@ WHERE NOT precedes_first_hello AND srv IS NOT NULL;
 CREATE OR REPLACE TABLE sessions AS
 WITH hello AS (
     SELECT session_id, session_date, page_load_seq, client_id, has_native_client_id,
-           srv AS hello_srv, wall AS hello_wall, href, origin_of(href) AS origin, ua, dpr
+           srv AS hello_srv, wall AS hello_wall, href, origin_of(href) AS origin, ua, dpr,
+           -- Optional on the wire, NULL on a recording made before they existed.
+           -- TRY_CAST, because anyone can post to the public server and one bad
+           -- value must not stop the build.
+           CAST(build AS VARCHAR) AS build, TRY_CAST(notice AS INTEGER) AS notice
     FROM clean WHERE kind = 'hello'
 ),
 farewell AS (

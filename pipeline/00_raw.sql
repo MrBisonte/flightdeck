@@ -16,9 +16,12 @@ CREATE OR REPLACE MACRO srv_time(srv) AS to_timestamp(srv / 1000.0);
 
 CREATE OR REPLACE VIEW raw_landed AS
 SELECT
-    -- Session identity comes from the file the sink wrote, which is one file
-    -- per dev server run. regexp_extract is anchored on the sink's own naming.
-    regexp_extract(filename, 'session-([0-9TZ:.-]+)\.jsonl$', 1) AS session_id,
+    -- Session identity is the time in the file name. The sink has written two
+    -- kinds of name: session-<ISO>.jsonl holds every page load of one server
+    -- process, and session-<ISO>_<cid>.jsonl holds one page load. The id stops
+    -- before the cid in both, because the records carry the cid themselves.
+    regexp_extract(filename,
+                   'session-([0-9TZ:.-]+)(?:_[0-9A-Za-z-]{8,64})?\.jsonl$', 1) AS session_id,
     CAST(srv_time(srv) AS DATE)                                  AS session_date,
     -- cid is text, always, whatever it looks like.
     --
