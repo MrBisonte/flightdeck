@@ -1341,3 +1341,159 @@ SELECT run_id,
        CAST(kills_so_far AS INTEGER)   AS kills_so_far
 FROM timed
 ORDER BY run_id, seq;
+
+--------------------------------------------------------------------------------
+-- Balance and crashes per game version.
+--
+-- Everything here goes through page_load_build, one row per page load. minutes are
+-- time with the simulation clock running, and every rate divides by them.
+--------------------------------------------------------------------------------
+
+-- One row per version. page_loads sums to warehouse_manifest.sessions.
+CREATE OR REPLACE VIEW build_summary AS
+WITH opened AS (
+    SELECT build, build_seq, min(first_srv) AS first_srv, max(last_srv) AS last_srv,
+           count(*) AS page_loads
+    FROM page_load_build GROUP BY build, build_seq
+),
+played AS (
+    SELECT b.build, count(*) AS runs, sum(r.sim_active_s) AS sim_active_s,
+           sum(r.kill_events) AS kill_events,
+           count(*) FILTER (WHERE r.outcome = 'died') AS deaths
+    FROM fact_run r JOIN page_load_build b USING (session_id, page_load_seq)
+    GROUP BY b.build
+),
+fought AS (
+    SELECT b.build, count(*) AS boss_encounters,
+           count(*) FILTER (WHERE e.outcome = 'defeated')   AS boss_defeated,
+           count(*) FILTER (WHERE e.outcome = 'died')       AS boss_died,
+           count(*) FILTER (WHERE e.outcome = 'unresolved') AS boss_unresolved
+    FROM fact_boss_encounter e JOIN page_load_build b USING (session_id, page_load_seq)
+    GROUP BY b.build
+),
+incidents AS (
+    SELECT session_id, page_load_seq, 'error' AS incident, CAST(NULL AS VARCHAR) AS class FROM errors
+    UNION ALL
+    SELECT session_id, page_load_seq, 'alarm', class FROM alarms
+),
+broke AS (
+    SELECT b.build,
+           count(*) FILTER (WHERE i.incident = 'error')     AS errors,
+           count(*) FILTER (WHERE i.incident = 'alarm')     AS alarms,
+           count(*) FILTER (WHERE i.class = 'loop-dead')    AS loop_dead_alarms,
+           count(*) FILTER (WHERE i.class = 'logic-freeze') AS logic_freeze_alarms,
+           count(*) FILTER (WHERE i.class = 'no-frames')    AS no_frames_alarms,
+           count(DISTINCT (i.session_id, i.page_load_seq))  AS page_loads_with_incident
+    FROM incidents i JOIN page_load_build b USING (session_id, page_load_seq)
+    GROUP BY b.build
+)
+SELECT o.build, o.build_seq, o.first_srv, o.last_srv,
+       CAST(o.page_loads AS INTEGER)                              AS page_loads,
+       CAST(coalesce(p.runs, 0) AS INTEGER)                       AS runs,
+       round(coalesce(p.sim_active_s, 0) / 60, 1)                 AS minutes_played,
+       CAST(coalesce(p.kill_events, 0) AS INTEGER)                AS kill_events,
+       round(p.kill_events * 60.0 / nullif(p.sim_active_s, 0), 1) AS kills_per_min,
+       CAST(coalesce(p.deaths, 0) AS INTEGER)                     AS deaths,
+       round(100.0 * p.deaths / p.runs, 1)                        AS death_pct,
+       CAST(coalesce(f.boss_encounters, 0) AS INTEGER)            AS boss_encounters,
+       CAST(coalesce(f.boss_defeated, 0) AS INTEGER)              AS boss_defeated,
+       CAST(coalesce(f.boss_died, 0) AS INTEGER)                  AS boss_died,
+       CAST(coalesce(f.boss_unresolved, 0) AS INTEGER)            AS boss_unresolved,
+       round(100.0 * f.boss_defeated / f.boss_encounters, 1)      AS boss_defeated_pct,
+       CAST(coalesce(k.errors, 0) AS INTEGER)                     AS errors,
+       CAST(coalesce(k.alarms, 0) AS INTEGER)                     AS alarms,
+       CAST(coalesce(k.loop_dead_alarms, 0) AS INTEGER)           AS loop_dead_alarms,
+       CAST(coalesce(k.logic_freeze_alarms, 0) AS INTEGER)        AS logic_freeze_alarms,
+       CAST(coalesce(k.no_frames_alarms, 0) AS INTEGER)           AS no_frames_alarms,
+       CAST(coalesce(k.page_loads_with_incident, 0) AS INTEGER)   AS page_loads_with_incident
+FROM opened o
+LEFT JOIN played p USING (build)
+LEFT JOIN fought f USING (build)
+LEFT JOIN broke k USING (build)
+ORDER BY o.build_seq;
+
+-- One row per version and hero, plus `every build`, which lists each documented
+-- hero. A boss fight counts for the hero who fought it.
+CREATE OR REPLACE VIEW build_hero_balance AS
+WITH hits AS (
+    SELECT run_id, count(*) AS hits_taken
+    FROM run_events WHERE message = 'PLAYER_HIT' GROUP BY run_id
+),
+fights AS (
+    SELECT run_id, count(*) AS boss_encounters,
+           count(*) FILTER (WHERE outcome = 'defeated')   AS boss_defeated,
+           count(*) FILTER (WHERE outcome = 'died')       AS boss_died,
+           count(*) FILTER (WHERE outcome = 'unresolved') AS boss_unresolved
+    FROM fact_boss_encounter GROUP BY run_id
+),
+runs AS (
+    SELECT b.build, b.build_seq, coalesce(r.character_key, 'not recorded') AS character_key,
+           r.outcome, r.sim_active_s, r.kill_events, h.hits_taken,
+           f.boss_encounters, f.boss_defeated, f.boss_died, f.boss_unresolved
+    FROM fact_run r
+    JOIN page_load_build b USING (session_id, page_load_seq)
+    LEFT JOIN hits h USING (run_id)
+    LEFT JOIN fights f USING (run_id)
+),
+counted AS (
+    SELECT CASE WHEN grouping(build) = 1 THEN 'every build' ELSE build END AS build,
+           CASE WHEN grouping(build) = 1 THEN 0 ELSE build_seq END         AS build_seq,
+           character_key,
+           count(*)                                 AS runs,
+           sum(sim_active_s)                        AS sim_active_s,
+           sum(kill_events)                         AS kill_events,
+           count(*) FILTER (WHERE outcome = 'died') AS deaths,
+           coalesce(sum(hits_taken), 0)             AS hits_taken,
+           coalesce(sum(boss_encounters), 0)        AS boss_encounters,
+           coalesce(sum(boss_defeated), 0)          AS boss_defeated,
+           coalesce(sum(boss_died), 0)              AS boss_died,
+           coalesce(sum(boss_unresolved), 0)        AS boss_unresolved
+    FROM runs
+    GROUP BY GROUPING SETS ((build, build_seq, character_key), (character_key))
+),
+wanted AS (
+    SELECT build, build_seq, character_key FROM counted
+    UNION
+    SELECT 'every build', 0, character_key FROM dim_character
+)
+SELECT w.build,
+       CAST(w.build_seq AS INTEGER)                               AS build_seq,
+       w.character_key,
+       CAST(coalesce(c.runs, 0) AS INTEGER)                       AS runs,
+       round(coalesce(c.sim_active_s, 0) / 60, 1)                 AS minutes_played,
+       round(c.sim_active_s / c.runs, 1)                          AS avg_run_sim_s,
+       CAST(coalesce(c.kill_events, 0) AS INTEGER)                AS kill_events,
+       round(c.kill_events * 60.0 / nullif(c.sim_active_s, 0), 1) AS kills_per_min,
+       CAST(coalesce(c.deaths, 0) AS INTEGER)                     AS deaths,
+       round(100.0 * c.deaths / c.runs, 1)                        AS death_pct,
+       CAST(coalesce(c.hits_taken, 0) AS INTEGER)                 AS hits_taken,
+       round(c.hits_taken * 60.0 / nullif(c.sim_active_s, 0), 2)  AS hits_taken_per_min,
+       CAST(coalesce(c.boss_encounters, 0) AS INTEGER)            AS boss_encounters,
+       CAST(coalesce(c.boss_defeated, 0) AS INTEGER)              AS boss_defeated,
+       CAST(coalesce(c.boss_died, 0) AS INTEGER)                  AS boss_died,
+       CAST(coalesce(c.boss_unresolved, 0) AS INTEGER)            AS boss_unresolved,
+       round(100.0 * c.boss_defeated / nullif(c.boss_encounters, 0), 1) AS boss_defeated_pct
+FROM wanted w
+LEFT JOIN counted c USING (build, build_seq, character_key)
+ORDER BY w.build_seq, w.character_key;
+
+-- One row per version and distinct fault, so a crash that hit ten players is one
+-- line with ten beside it. The message and the place together name an error.
+CREATE OR REPLACE VIEW build_incidents AS
+WITH incidents AS (
+    SELECT session_id, page_load_seq, srv, 'error' AS incident, msg AS what,
+           nullif(top_location, '') AS location
+    FROM errors
+    UNION ALL
+    SELECT session_id, page_load_seq, srv, 'alarm', class, NULL
+    FROM alarms
+)
+SELECT b.build, b.build_seq, i.incident, i.what, i.location,
+       CAST(count(*) AS INTEGER)                                       AS times,
+       CAST(count(DISTINCT (i.session_id, i.page_load_seq)) AS INTEGER) AS page_loads,
+       min(i.srv) AS first_srv,
+       max(i.srv) AS last_srv
+FROM incidents i
+JOIN page_load_build b USING (session_id, page_load_seq)
+GROUP BY b.build, b.build_seq, i.incident, i.what, i.location
+ORDER BY b.build_seq, times DESC, i.incident, i.what;

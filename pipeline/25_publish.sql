@@ -96,3 +96,6 @@ COPY (SELECT * FROM hero_actions)            TO 'warehouse/curated/hero_actions.
 COPY (SELECT * FROM run_replay)              TO 'warehouse/curated/run_replay.parquet'                    (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM kill_group_summary)      TO 'warehouse/curated/kill_group_summary.parquet'            (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM kill_group_sizes)        TO 'warehouse/curated/kill_group_sizes.parquet'              (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM build_summary)           TO 'warehouse/curated/build_summary.parquet'                 (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM build_hero_balance)      TO 'warehouse/curated/build_hero_balance.parquet'            (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM build_incidents)         TO 'warehouse/curated/build_incidents.parquet'               (FORMAT PARQUET, COMPRESSION ZSTD);
