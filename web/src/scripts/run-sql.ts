@@ -1,0 +1,56 @@
+import { show, type Value } from "../lib/format.ts";
+
+/** The most rows the page draws. The query itself has no limit. */
+const MAX_ROWS = 200;
+
+function row(tag: "th" | "td", values: string[], numeric: boolean[]): HTMLTableRowElement {
+  const tr = document.createElement("tr");
+  values.forEach((value, i) => {
+    const cell = document.createElement(tag);
+    cell.textContent = value;
+    if (numeric[i]) cell.className = "n";
+    tr.append(cell);
+  });
+  return tr;
+}
+
+function table(columns: string[], rows: Value[][]): HTMLElement {
+  const numeric = columns.map((_, i) => rows.some((r) => typeof r[i] === "number"));
+  const box = document.createElement("div");
+  box.className = "scroll";
+  box.tabIndex = 0;
+  const el = document.createElement("table");
+  el.className = "table";
+  el.createTHead().append(row("th", columns, numeric));
+  el.createTBody().append(...rows.slice(0, MAX_ROWS).map((r) => row("td", r.map((v) => show(v)), numeric)));
+  box.append(el);
+  return box;
+}
+
+async function run(box: HTMLElement, button: HTMLButtonElement): Promise<void> {
+  const source = box.querySelector<HTMLElement>("[data-sql]")!;
+  const status = box.querySelector<HTMLElement>("[role=status]")!;
+  const result = box.querySelector<HTMLElement>(".result")!;
+  const sql = source instanceof HTMLTextAreaElement ? source.value : source.textContent ?? "";
+  button.disabled = true;
+  status.textContent = "DuckDB starts in this browser. The first run downloads about 9 MB.";
+  try {
+    // DuckDB is behind this import, so a page does not load it before a run.
+    const { runSql } = await import("./duckdb.ts");
+    const { columns, rows } = await runSql(sql);
+    result.replaceChildren(table(columns, rows));
+    const shown = rows.length > MAX_ROWS ? ` The table shows the first ${MAX_ROWS}.` : "";
+    status.textContent = `This browser ran the query. Rows: ${rows.length}.${shown}`;
+  } catch (error) {
+    result.replaceChildren();
+    status.textContent = `The query failed.\n${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+for (const box of document.querySelectorAll<HTMLElement>("[data-sql-box]")) {
+  const button = box.querySelector("button")!;
+  button.hidden = false;
+  button.addEventListener("click", () => void run(box, button));
+}

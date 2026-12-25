@@ -85,3 +85,20 @@ COPY (SELECT * FROM kill_streaks)            TO 'warehouse/curated/kill_streaks.
 COPY (SELECT * FROM kill_reconciliation)     TO 'warehouse/curated/kill_reconciliation.parquet'     (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM run_funnel)              TO 'warehouse/curated/run_funnel.parquet'              (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM character_combat)        TO 'warehouse/curated/character_combat.parquet'        (FORMAT PARQUET, COMPRESSION ZSTD);
+
+-- What the pages of the new site read, one row per number they print. Each is a
+-- plain SELECT away from the page: the shares, the ranks and the totals are
+-- columns and rows here.
+COPY (SELECT * FROM home_facts)              TO 'warehouse/curated/home_facts.parquet'                    (FORMAT PARQUET, COMPRESSION ZSTD);
+-- One row. Home warns from it when no copy succeeded for 48 hours.
+COPY (SELECT * FROM fetch_status)            TO 'warehouse/curated/fetch_status.parquet'                  (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM refused_by_reason)       TO 'warehouse/curated/refused_by_reason.parquet'             (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM fact_stage)              TO 'warehouse/curated/fact_stage.parquet'                    (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM stage_progress)          TO 'warehouse/curated/stage_progress.parquet'                (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM hero_actions)            TO 'warehouse/curated/hero_actions.parquet'                  (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM run_replay)              TO 'warehouse/curated/run_replay.parquet'                    (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM kill_group_summary)      TO 'warehouse/curated/kill_group_summary.parquet'            (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM kill_group_sizes)        TO 'warehouse/curated/kill_group_sizes.parquet'              (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM build_summary)           TO 'warehouse/curated/build_summary.parquet'                 (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM build_hero_balance)      TO 'warehouse/curated/build_hero_balance.parquet'            (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM build_incidents)         TO 'warehouse/curated/build_incidents.parquet'               (FORMAT PARQUET, COMPRESSION ZSTD);

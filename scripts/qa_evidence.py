@@ -19,14 +19,17 @@ the same warehouse produce the same CSV.
 
     python scripts/qa_evidence.py [--out docs/qa/e2e-evidence.csv] [--no-postgres]
 
-A `--live` run reads one capture instead of the committed fixtures, so pass
-`--raw-glob` to match. Without it, `raw_landed` reports the fixtures while every
-other relation reports the capture, and the two disagree for no reason.
+A `--live` run reads captures instead of the committed fixtures, so pass
+`--raw-glob warehouse/live/*.jsonl` to match. Without it, `raw_landed` reports the
+fixtures while every other relation reports the captures, and the two disagree for
+no reason. A build that read the recording store needs no flag: the store is found
+by the rule demo.sh uses.
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import os
 import pathlib
 import re
 import runpy
@@ -104,6 +107,14 @@ def source_glob() -> str:
     return match.group(1)
 
 
+def store_files() -> str | None:
+    """The recording store demo.sh reads, by the rule it uses, or None."""
+    folder = os.environ.get("FLIGHT_STORE_DIR", "warehouse/store")
+    if not folder or not list((ROOT / folder).glob("recordings-*.parquet")):
+        return None
+    return (ROOT / folder / "recordings-*.parquet").as_posix()
+
+
 def count(con, relation: str):
     """Row count, or the reason the relation would not answer."""
     try:
@@ -153,6 +164,10 @@ def main() -> int:
     print(f"  raw_glob: {glob}")
     con = duckdb.connect(DB.as_posix(), read_only=True)
     con.execute(f"SET variable raw_glob = '{glob}'")
+    store = None if args.raw_glob else store_files()
+    if store:
+        print(f"  store: {store}")
+        con.execute(f"SET variable store_recordings = '{store}'")
     relations = con.execute(
         "SELECT table_name, CASE WHEN table_type = 'VIEW' THEN 'view' ELSE 'table' END "
         "FROM information_schema.tables WHERE table_schema = 'main' ORDER BY table_name"

@@ -1,0 +1,20 @@
+---
+/**
+ * A run button, a status line and a result under some SQL. The slot holds the
+ * SQL in one element with `data-sql`: a <pre>, or a <textarea> to edit it.
+ */
+---
+<div class="box" data-sql-box>
+  <slot />
+  <p class="act"><button type="button" hidden>Run this SQL</button><noscript>The run button needs JavaScript.</noscript></p>
+  <p role="status"></p>
+  <div class="result"></div>
+</div>
+<style>
+  .box { min-width: 0; }
+  .act { margin-top: 14px; }
+  [role="status"] { font-size: 16px; margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<script>
+  import "../scripts/run-sql.ts";
+</script>

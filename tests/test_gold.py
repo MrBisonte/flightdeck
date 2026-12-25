@@ -21,6 +21,7 @@ The assumptions:
     and the skeletons are what kill_events adds.
 """
 import pathlib
+import re
 
 import duckdb
 import pytest
@@ -455,3 +456,45 @@ def test_the_published_counts_add_up_without_a_filter(con):
                                       f"FROM {published(con, 'contract_reconciliation')}")
     held, = one(con, f"SELECT count(*) FROM {published(con, 'quarantine')}")
     assert (landed, clean, held, flagged) == (1546, 1545, 1, 0)
+
+
+# --------------------------------------------------------------------------
+# What the pages read, against a count made from the raw lines without the SQL
+# --------------------------------------------------------------------------
+PAGE_RELATIONS = ("home_facts", "refused_by_reason", "fact_stage", "stage_progress", "hero_actions",
+                  "run_replay", "kill_group_summary", "kill_group_sizes", "build_summary",
+                  "build_hero_balance", "build_incidents")
+DECIMAL = re.compile(r"(_s|_pct|_per_min|minutes_played|avg_kills)$")
+
+
+@pytest.mark.parametrize("name", PAGE_RELATIONS)
+def test_only_a_measure_with_a_unit_is_a_decimal(con, name):
+    """Every count is an INTEGER in the file, so no page has to cast one."""
+    types = dict(con.execute(f"SELECT column_name, column_type FROM (DESCRIBE FROM {published(con, name)})"
+                             ).fetchall())
+    assert {column for column, kind in types.items() if kind == "DOUBLE"} \
+        == {column for column in types if DECIMAL.search(column)}
+    assert set(types.values()) <= {"VARCHAR", "INTEGER", "BIGINT", "DOUBLE", "BOOLEAN"}
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("SELECT runs, deaths, kill_events, minutes_played, page_loads, boss_encounters, unexplained_gaps "
+     "FROM {home_facts}", [(8, 5, 466, 18.0, 17, 9, 1)]),
+    ("SELECT map_key, runs_reached, kill_events, sim_active_s FROM {stage_progress} "
+     "WHERE mode_key = 'every mode' AND runs_reached > 0 ORDER BY runs_reached DESC, map_key",
+     [("forest", 8, 423, 881.9), ("castle", 2, 43, 198.2), ("maze", 1, 0, 2.0)]),
+    ("SELECT character_key, runs, kill_events, hits_taken, kills_per_min FROM {build_hero_balance} "
+     "WHERE build = 'every build' AND runs > 0 ORDER BY character_key",
+     [("archer", 3, 149, 17, 26.5), ("ranger", 2, 141, 12, 20.3), ("wizard", 3, 176, 13, 32.1)]),
+    ("SELECT character_key, action_key, uses FROM {hero_actions} "
+     "WHERE source_event LIKE 'WEAPON_FIRED%' AND uses > 0 ORDER BY uses DESC",
+     [("archer", "arrow", 237), ("wizard", "bolt", 126), ("ranger", "crossbow", 87),
+      ("archer", "pitchfork", 22), ("wizard", "broom", 12)]),
+    ("SELECT build, page_loads, runs, errors, alarms FROM {build_summary}",
+     [("before versions", 17, 8, 2, 4)]),
+    ("SELECT moment, count(*) FROM {run_replay} WHERE moment IS NOT NULL GROUP BY 1 ORDER BY 1",
+     [("boss defeated", 4), ("boss met", 9), ("death", 5), ("kill", 466), ("stage change", 3)]),
+])
+def test_the_page_numbers_on_the_fixtures(con, sql, expected):
+    files = {name: published(con, name) for name in PAGE_RELATIONS}
+    assert con.execute(sql.format(**files)).fetchall() == expected

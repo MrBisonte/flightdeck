@@ -4,19 +4,19 @@ Every defect found while building this repository: what broke, why, and what
 fixed it.
 
 The log exists because a pipeline that finds problems in
-data has to account for the problems in its own build. This log lists twenty-six
+data has to account for the problems in its own build. This log lists twenty-seven
 defects. All of them are closed.
 
 ## Summary
 
 | Severity | Count | Meaning |
 |---|---|---|
-| High | 17 | Would reach a user, break a run, or disclose information |
+| High | 18 | Would reach a user, break a run, or disclose information |
 | Medium | 9 | Caught inside the build, or degrades quality without breaking it |
 
 | Category | Count |
 |---|---|
-| Data contract and schema | 14 |
+| Data contract and schema | 15 |
 | Tooling and gates | 8 |
 | Build and packaging | 2 |
 | Process | 2 |
@@ -29,7 +29,7 @@ The table shows which control earned its place.
 |---|---|---|
 | Running a gate | 3 | DEF-01, DEF-03, DEF-15 |
 | Unit or integration test | 3 | DEF-02, DEF-04, DEF-11 |
-| Live run | 6 | DEF-08, DEF-09, DEF-13, DEF-14, DEF-16, DEF-20 |
+| Live run | 7 | DEF-08, DEF-09, DEF-13, DEF-14, DEF-16, DEF-20, DEF-27 |
 | CI | 2 | DEF-05, DEF-06 |
 | Manual check | 2 | DEF-07, DEF-12 |
 | Peer or code review | 6 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26 |
@@ -38,12 +38,12 @@ The table shows which control earned its place.
 ```
    tests + gates   ->  6 defects   found before anything ran end to end
    CI              ->  2 defects   found on a clean machine, not this one
-   live run        ->  6 defects   found only by running the real path
+   live run        ->  7 defects   found only by running the real path
    review          ->  6 defects   found only by a second reader
    source audit    ->  4 defects   found only by reading the game's own code
 ```
 
-Only a live capture reached DEF-08, DEF-09, DEF-13, DEF-14, DEF-16 and DEF-20,
+Only a live capture reached DEF-08, DEF-09, DEF-13, DEF-14, DEF-16, DEF-20 and DEF-27,
 and no test found them. That is the argument for running the real path rather than assuming.
 
 ## The register
@@ -402,9 +402,21 @@ stops being true.
 | **Found by** | Code review |
 | **Fixed in** | `964db8c` |
 
+### DEF-27. A run lost the kills of its last second
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | One of 39 runs held 77 kills by the counter and 80 by the events |
+| **Root cause** | Three crows died in the second in which the player died. The counter that holds them arrives on the `gameover` pulse, and that pulse is not part of the run |
+| **Resolution** | `fact_run.kills` adds what the counter gained on the first pulse after the run. A counter that went down adds nothing |
+| **Found by** | Live run |
+| **Fixed in** | `b0c7f7d` |
+
 ## What the log says
 
-Four patterns come out of twenty-six entries.
+Four patterns come out of twenty-seven entries.
 
 1. **Controls that always pass are invisible.** DEF-03, DEF-11 and DEF-15 all
    produced a green result over a check that tested less than it claimed. Each

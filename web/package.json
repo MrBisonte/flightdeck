@@ -1,0 +1,23 @@
+{
+  "name": "flightdeck-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=astro.env node_modules/astro/bin/astro.mjs dev",
+    "build": "node --env-file=astro.env node_modules/astro/bin/astro.mjs build",
+    "check": "node --env-file=astro.env node_modules/astro/bin/astro.mjs check",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "dependencies": {
+    "@duckdb/duckdb-wasm": "1.32.0",
+    "@observablehq/plot": "0.6.19",
+    "astro": "7.5.3"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "typescript": "6.0.3"
+  }
+}

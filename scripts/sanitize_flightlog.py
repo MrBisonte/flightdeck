@@ -135,6 +135,22 @@ def publishable_origins() -> frozenset[str]:
                          if row["may_publish"].strip().lower() == "true")
 
 
+@functools.lru_cache(maxsize=1)
+def public_stand_ins() -> dict[str, str]:
+    """What a public file may say for each listed origin.
+
+    The origin itself when it may publish. A withheld local one becomes LOCALHOST, the
+    form the fixtures carry, which keeps its class and drops the port. A withheld
+    origin of another class is not in the result: the reference has no form for it.
+    """
+    with REFERENCE.open(encoding="utf-8", newline="") as fh:
+        kinds = {row["origin"]: row["kind"] for row in csv.DictReader(fh)}
+    publishable = publishable_origins()
+    return {origin: origin if origin in publishable else LOCALHOST
+            for origin, kind in kinds.items()
+            if origin in publishable or kind == kinds[LOCALHOST]}
+
+
 def scrub_origins(text: str) -> str:
     """Rewrite every origin to localhost. The rule for a committed fixture."""
     return ORIGIN.sub(LOCALHOST, text)

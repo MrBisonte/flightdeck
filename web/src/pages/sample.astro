@@ -1,0 +1,96 @@
+---
+import * as Plot from "@observablehq/plot";
+import Band from "../components/Band.astro";
+import BigNumber from "../components/BigNumber.astro";
+import Chart from "../components/Chart.astro";
+import DataTable from "../components/DataTable.astro";
+import Num from "../components/Num.astro";
+import Sprite from "../components/Sprite.astro";
+import Sql from "../components/Sql.astro";
+import Stat from "../components/Stat.astro";
+import Word from "../components/Word.astro";
+import Base from "../layouts/Base.astro";
+import type { Draw } from "../lib/chart.ts";
+import { loadQueries } from "../lib/queries.ts";
+
+const { records, shots, runs, counter, reconciliation } = await loadQueries("sample");
+
+const CROW = "var(--crow)";
+const SKELETON = "var(--skeleton)";
+const drawKills: Draw = (size) => ({
+  height: 320,
+  marginLeft: 70,
+  marginBottom: 44,
+  x: { grid: true, label: "Kills", ticks: size === "wide" ? 10 : 4 },
+  y: { label: null, tickFormat: (run) => `${run} ${runs.rows[run - 1]?.hero}`, tickSize: 0 },
+  marks: [
+    Plot.barX(runs.rows, { x: "crow_kills", y: "run", fill: CROW, insetTop: 4, insetBottom: 4 }),
+    Plot.barX(runs.rows, { x1: "crow_kills", x2: "kills", y: "run", fill: SKELETON, insetTop: 4, insetBottom: 4, insetLeft: 2 }),
+    Plot.ruleX([0]),
+  ],
+});
+---
+<Base title="Sample" description="Every shared part of the site on one page.">
+  <div class="wrap">
+    <div class="screen">
+      <h1><span class="sr">flightdeck</span><Word word="FLIGHTDECK" /></h1>
+      <p class="lede">This page shows every shared part once. It is for development.</p>
+    </div>
+  </div>
+
+  <Band ground="castle" id="records" title="Records">
+    <div class="columns">
+      <Stat from={records} column="landed_records" label="records arrive" />
+      <Stat from={records} column="clean_records" label="pass the contract" />
+      <Stat from={records} column="quarantined_records" label="refused">The reason is in the table quarantine.</Stat>
+    </div>
+    <Sql query={records} />
+    <div class="columns">
+      <article class="card">
+        <h3><Num from={shots} column="shots" /> wizard shots</h3>
+        <p class="lettered"><Sprite name="wizard" scale={2} /><BigNumber from={shots} column="shots" /></p>
+        <Sql query={shots} />
+      </article>
+      <article class="card">
+        <h3>The kill counter agrees</h3>
+        <p><Num from={counter} column="agreeing_runs" /> of <Num from={counter} column="runs" /> runs have the same count on screen and in the events.</p>
+        <p class="refused"><b>Refused</b><br />A panel for what the checks refused.</p>
+      </article>
+    </div>
+  </Band>
+
+  <Band ground="lair" id="runs">
+    <Fragment slot="title"><Num from={counter} column="runs" /> runs</Fragment>
+    <Chart
+      query={runs}
+      title="Kills in each run, oldest run first"
+      alt="Bars of the kills in each run, split into crows and skeletons."
+      draw={drawKills}
+      legend={[{ label: "Crows", color: "--crow" }, { label: "Skeletons", color: "--skeleton" }]}
+    />
+  </Band>
+
+  <Band ground="bastion" id="counter" title="The counter and the events">
+    <DataTable
+      query={reconciliation}
+      caption="Crows killed in each run, by source"
+      columns={[
+        { key: "hero", label: "Hero" },
+        { key: "counter_kills", label: "On screen" },
+        { key: "event_kills", label: "Events" },
+        { key: "agrees", label: "Agrees" },
+      ]}
+    />
+    <Sql query={reconciliation} />
+  </Band>
+
+  <Band ground="plain" id="links" title="A plain section">
+    <p class="lede">Trust and Tuning use this ground.</p>
+    <a class="go" href="#records">A main link</a> <a class="go alt" href="#runs">A quiet link</a>
+  </Band>
+</Base>
+<style>
+  .wrap > .screen { margin-bottom: 28px; }
+  .lettered { display: flex; flex-wrap: wrap; align-items: end; gap: 18px; margin-top: 16px; }
+  .card .refused { margin-top: 14px; }
+</style>

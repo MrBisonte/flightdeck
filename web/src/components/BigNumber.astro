@@ -1,0 +1,19 @@
+---
+/** One whole number of a query in the lettering of the title screen, 60 pixels high. */
+import { cell, type Query } from "../lib/queries.ts";
+import Num from "./Num.astro";
+import Word from "./Word.astro";
+
+interface Props {
+  from: Query;
+  column: string;
+  row?: number;
+  tone?: "lit" | "spent";
+}
+const { from, column, row = 0, tone } = Astro.props;
+---
+<span class="big"><span class="sr"><Num from={from} column={column} row={row} /></span><Word word={String(cell(from, column, row))} tone={tone} /></span>
+<style>
+  .big { display: inline-block; }
+  .big :global(svg) { height: 60px; width: auto; }
+</style>

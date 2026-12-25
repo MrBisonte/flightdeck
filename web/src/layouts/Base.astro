@@ -1,0 +1,78 @@
+---
+/** The frame of every page: head, menu, footer and the age of the data. */
+import Num from "../components/Num.astro";
+import Sprite from "../components/Sprite.astro";
+import { cell, loadQueries } from "../lib/queries.ts";
+import { LINKS, PAGES, url } from "../lib/site.ts";
+import "../styles/tokens.css";
+import "../styles/global.css";
+
+interface Props {
+  /** The name of the page. The browser tab shows it before "flightdeck". */
+  title: string;
+  /** One sentence for a search result. */
+  description: string;
+}
+const { title, description } = Astro.props;
+const { freshness } = await loadQueries("site");
+const here = Astro.url.pathname.replace(/\/$/, "");
+const isHere = (path: string) => url(path).replace(/\/$/, "") === here;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{`${title} | flightdeck`}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <div class="wrap">
+        <a class="brand" href={url("/")}><Sprite name="crow2" />flightdeck</a>
+        <nav aria-label="Main">
+          <ul>{PAGES.map(({ label, path }) => <li><a href={url(path)} aria-current={isHere(path) ? "page" : undefined}>{label}</a></li>)}</ul>
+        </nav>
+      </div>
+    </header>
+    <main id="main"><slot /></main>
+    <footer>
+      <div class="wrap">
+        <p>The newest record is from <time datetime={String(cell(freshness, "last_iso"))}><Num from={freshness} column="last_text" /></time><span id="age"></span>.</p>
+        <ul>
+          <li><a href={LINKS.source}>Source of this site</a></li>
+          <li><a href={LINKS.gameSource}>Source of the game</a></li>
+          <li><a href={LINKS.game}>Play the game</a></li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>
+<style>
+  .skip { position: absolute; left: -999px; top: 8px; background: var(--title); padding: 8px 14px; z-index: 9; }
+  .skip:focus { left: 8px; }
+  header { background: var(--title); }
+  header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding-block: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 700 18px/1 var(--term); color: var(--bone); text-decoration: none; min-height: 44px; }
+  nav ul { display: flex; flex-wrap: wrap; gap: 0 4px; }
+  nav a { display: block; padding: 10px 12px; font: 700 16px/1.4 var(--term); color: var(--bone); text-decoration: none; }
+  nav a:hover { color: var(--phosphor); }
+  nav a[aria-current] { color: var(--phosphor); background: var(--selected); }
+  footer { background: var(--title); padding: 30px 0 44px; font-size: 16px; }
+  footer .wrap, footer ul { display: flex; flex-wrap: wrap; gap: 8px 32px; justify-content: space-between; }
+  footer ul { gap: 0 24px; }
+  footer li a { display: inline-block; padding: 6px 0; }
+  @media (max-width: 760px) {
+    header .wrap { padding-block: 8px; }
+    nav { margin-inline: -9px; }
+    nav a { padding: 10px 9px; font-size: 15.5px; }
+  }
+</style>
+<script>
+  const time = document.querySelector<HTMLTimeElement>("footer time");
+  const age = document.getElementById("age");
+  const days = Math.floor((Date.now() - Date.parse(time?.dateTime ?? "")) / 864e5);
+  if (age && days >= 0) age.textContent = days === 0 ? ", today" : days === 1 ? ", 1 day ago" : `, ${days} days ago`;
+</script>
