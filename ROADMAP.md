@@ -30,9 +30,9 @@ Nothing open.
 - `scripts/sanitize_flightlog.py` reads `origins.csv` twice. Two of its
   functions only pass through to `keep_only`, and it prints problems in two
   places.
-- CI runs the pipeline twice in one job. The site loader runs `./demo.sh build`
-  again after the build step. Build the site first, and let the checks read
-  what that build wrote.
+- CI runs the pipeline three times in one job. The first run reads the fixtures,
+  for the tests. The second adds the recording store, and the site loader repeats
+  it. Build the site first, and let the contract check read what it wrote.
 - `site/src/players.md` totals and groups kills in JS. The pipeline rule says a
   page may not total a business number. Move the totals to gold views, or relax
   the rule.

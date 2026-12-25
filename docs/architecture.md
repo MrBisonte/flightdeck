@@ -309,6 +309,8 @@ the raw log, so a fourth consumer needs a reader only.
 flowchart LR
   jsonl[("session file")] -->|sanitize| fix[("fixtures/raw")]
   fix -->|00_raw| rawp[("warehouse/raw<br/>session_date / session_id")]
+  srv[("game server")] ==>|recordings.py fetch| store[("recording store")]
+  store -->|00_raw| rawp
   ref[("fixtures/reference")] --> typed
   rawp -.->|10_typed| typed[("sessions, beats, pulses,<br/>events, alarms, blockers,<br/>errors, spans")]
   typed -.->|20_curated| cur["11 views"]
@@ -326,6 +328,8 @@ code that moves the data. This table names the mechanism it uses.
 |---|---|
 | session file to `fixtures/raw` | `sanitize_flightlog.py` reads and writes local files. No network |
 | `fixtures/raw` to `warehouse/raw` | DuckDB `read_ndjson_objects`, then `COPY` to Parquet, in one process |
+| game server to the recording store | `scripts/recordings.py`, HTTPS from the server and the `gh` command to the GitHub Releases. The one step that uses the network. See [recordings.md](recordings.md) |
+| recording store to `warehouse/raw` | DuckDB `read_parquet` on a local copy, when there is one |
 | `fixtures/reference` to the entities | DuckDB `read_csv`, in the same process |
 | raw to entities to views to gold | DuckDB SQL over one database file. Nothing crosses a socket |
 | gold to `warehouse/curated` | `COPY` to local disk, Parquet, ZSTD |
@@ -359,8 +363,9 @@ Use `./demo.sh build` to run steps 2 to 6, the ones that write the warehouse.
 ### Live capture
 
 ```
-   ./demo.sh --live DIR    reads DIR, latest filename wins
+   ./demo.sh --live DIR    reads every session file in DIR
    ./demo.sh               reads the fixtures
+   ./demo.sh build         reads the fixtures, plus warehouse/store when it is there
 ```
 
 Remove the flag to return to the fixtures. The live path creates no extra
@@ -426,5 +431,6 @@ Use the `incident_timeline` view to see this.
 | [reference/README.md](../fixtures/reference/README.md) | The second data source |
 | [evidence-matrix.md](evidence-matrix.md) | Claims, evidence, and known gaps |
 | [hlad.md](hlad.md) | The relational model, units, keys, and five worked records |
+| [recordings.md](recordings.md) | The store of published recordings: format, commands, setup |
 | [runbook-export.md](runbook-export.md) | Human setup for the export workflow |
 | [flight_log.yml](../contracts/flight_log.yml) | The contract itself |

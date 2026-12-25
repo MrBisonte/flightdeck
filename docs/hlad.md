@@ -29,6 +29,8 @@ flowchart LR
   game([browser game]) --> sink[flight sink]
   sink --> file[(session JSONL)]
   file --> raw[(raw Parquet)]
+  file --> store[(recording store)]
+  store --> raw
   raw --> landed[landed]
   landed --> clean[clean]
   landed --> quarantine[(quarantine)]
@@ -49,7 +51,8 @@ each one uses, so the arrows here carry no notation.
 |---|---|---|---|---|---|
 | 1 | The recorder posts a batch | HTTP POST, `fetch` or `sendBeacon`, push | game state | HTTP body | At most 1,000,000 bytes per body |
 | 2 | The sink appends one JSON object per line | local file append, push | HTTP body | `fixtures/raw/*.jsonl` | The sink stamps `srv` on arrival |
-| 3 | `00_raw.sql` reads each line under one fixed schema | DuckDB `read_ndjson_objects`, in process, pull | JSONL | `warehouse/raw/**/*.parquet` | A value of the wrong type reads as NULL in that record only. The column `wire` keeps the line as it arrived |
+| 3 | `00_raw.sql` reads each line under one fixed schema | DuckDB `read_ndjson_objects`, in process, pull | JSONL | `warehouse/raw/**/*.parquet` | A value of the wrong type reads as NULL in that record only. The column `wire` keeps the line as it arrived. A record from the recording store comes from step 3a |
+| 3a | `scripts/recordings.py` copies each closed recording, once a day | HTTPS GET from the game server, then `gh` to the GitHub Releases | session JSONL | `recordings-YYYY-MM.parquet` | Each record is built again without free text. [recordings.md](recordings.md) has the rules |
 | 4 | `10_typed.sql` builds `landed` | DuckDB SQL, in process | `raw` | `landed` view | `client_id` is a hash of the recorder's `cid`, a name with other characters becomes `withheld`, and `page_load_seq` ranks each client by its first arrival |
 | 5 | `10_typed.sql` writes `quarantine` | DuckDB SQL, in process | `landed` | `quarantine` table | Six contract rules, each with a reason. One row per broken record |
 | 6 | `10_typed.sql` defines `clean` | DuckDB SQL, in process | `landed`, `quarantine` | `clean` view | `clean` is `landed` minus `quarantine` |
@@ -98,6 +101,7 @@ Notation: [reading the diagrams](architecture.md#reading-the-diagrams).
 | Component | Executes on | State it holds | A reader reaches it |
 |---|---|---|---|
 | flight sink | build machine | session JSONL | no |
+| `scripts/recordings.py` | GitHub Actions, once a day | the recording store, in the GitHub Releases | yes, read only |
 | `00`-`25` pipeline SQL | build machine | DuckDB file, curated Parquet | no |
 | `30_load_postgres.py` | build machine | PostgreSQL | no |
 | `40_export.py` | build machine | nothing, it prints | no |
@@ -130,6 +134,8 @@ same data, so a wider range is possible in production.
 | Relation | Kind | Rows | Grain |
 |---|---|---|---|
 | `raw_landed` | view | 1546 | one record |
+| `stored_lines` | view | 0, the fixtures need no store | one record of the recording store |
+| `fetch_status` | table | 1 | the last copy from the game server that succeeded |
 | `raw` | view | 1546 | one record |
 | `landed` | view | 1546 | one record |
 | `quarantine` | table | 1 | one rejected record |
