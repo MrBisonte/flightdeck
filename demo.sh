@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # The whole pipeline, end to end, on the committed fixtures.
 #
-#   ./demo.sh              every step, timed
+#   ./demo.sh              every step, timed, on the fixtures alone
 #   ./demo.sh build        raw, typed, curated, gold, publish. No load, no exporter
 #   ./demo.sh <step>       one step: check raw typed curated gold publish load export
-#   ./demo.sh --live DIR   read DIR instead of the fixtures, latest filename wins
+#   ./demo.sh --live DIR   read every session file in DIR, and nothing else
+#
+# build and the single steps read the fixtures plus the recording store, when
+# warehouse/store has one. FLIGHT_STORE_DIR names another folder, and an empty
+# value turns the store off. To fill it:
+#   python scripts/recordings.py pull warehouse/store
+# The full run leaves the store out, because its tests check the fixtures' numbers.
 #
 # Live play falls back to fixtures by simply omitting --live. That is the whole
 # kill switch: there is no live-only state to unwind.
@@ -15,6 +21,7 @@ cd "$(dirname "$0")"
 DB=warehouse/flightdeck.duckdb
 SOURCE_GLOB='fixtures/raw/*.jsonl'
 SOURCE_LABEL='committed fixtures'
+STORE_DIR="${FLIGHT_STORE_DIR-warehouse/store}"
 
 # Only emit terminal codes to a real terminal. Piped or recorded output would
 # otherwise carry raw escape sequences into the transcript.
@@ -46,15 +53,8 @@ require () {
 # ---------------------------------------------------------------- arguments
 if [ "${1:-}" = "--live" ]; then
   live_dir="${2:?--live needs a directory}"
-  # The sink names every file session-<ISO 8601>.jsonl, so the newest capture
-  # is the last one in plain lexical order. Sorting on the modification time
-  # instead put a copied or restored directory in the wrong order, and two
-  # files written in the same instant tied and broke the tie arbitrarily.
-  newest=$(ls -1 "$live_dir"/*.jsonl 2>/dev/null | tail -1 || true)
-  [ -n "$newest" ] || { echo "FAIL: no *.jsonl under $live_dir" >&2; exit 1; }
-  # DuckDB is a native Windows binary. It cannot read a Git Bash path such as
-  # /c/Users/..., so convert to C:/Users/... where cygpath exists. On Linux and
-  # macOS there is no cygpath and the path passes through unchanged.
+  ls "$live_dir"/*.jsonl >/dev/null 2>&1 || {
+    echo "FAIL: no *.jsonl under $live_dir" >&2; exit 1; }
   # Sanitize a live capture before the pipeline reads it. Without this the raw
   # user agent reaches the curated layer and the exporter payload, and a live
   # demo puts the browser build on screen.
@@ -62,17 +62,36 @@ if [ "${1:-}" = "--live" ]; then
   # --live, not the fixture scrub. A capture keeps an origin that
   # fixtures/reference/origins.csv lists, so the session can report where it
   # came from. Every other origin is masked down to its class.
+  #
+  # The folder is emptied first. The pipeline reads every file in it, and a file
+  # of the last live run is not part of this one.
+  rm -rf warehouse/live
   mkdir -p warehouse/live
   python scripts/sanitize_flightlog.py --live "$live_dir" warehouse/live >/dev/null
-  newest="warehouse/live/$(basename "$newest")"
-  if command -v cygpath >/dev/null 2>&1; then
-    newest=$(cygpath -m "$newest")
-  fi
-  SOURCE_GLOB="$newest"
-  SOURCE_LABEL="live capture, $(basename "$newest")"
+  SOURCE_GLOB='warehouse/live/*.jsonl'
+  SOURCE_LABEL="live capture, $(ls warehouse/live | wc -l | tr -d ' ') files"
+  STORE_DIR=''
   shift 2
 fi
 what="${1:-all}"
+[ "$what" = all ] && STORE_DIR=''
+
+# A variable that DuckDB never gets reads as NULL there, and the raw layer then
+# reads no store.
+store_settings=''
+if [ -n "$STORE_DIR" ]; then
+  # DuckDB is a native Windows binary. It cannot read a Git Bash path such as
+  # /c/Users/..., so convert to C:/Users/... where cygpath exists. On Linux and
+  # macOS there is no cygpath and the path passes through unchanged.
+  if command -v cygpath >/dev/null 2>&1; then STORE_DIR=$(cygpath -m "$STORE_DIR"); fi
+  if ls "$STORE_DIR"/recordings-*.parquet >/dev/null 2>&1; then
+    store_settings="SET variable store_recordings = '$STORE_DIR/recordings-*.parquet';"
+    SOURCE_LABEL="$SOURCE_LABEL, plus the recording store in $STORE_DIR"
+  fi
+  if [ -f "$STORE_DIR/last_fetch.parquet" ]; then
+    store_settings="$store_settings SET variable store_last_fetch = '$STORE_DIR/last_fetch.parquet';"
+  fi
+fi
 
 require duckdb "https://duckdb.org/docs/installation/"
 require python "install Python 3.9 or newer"
@@ -86,7 +105,11 @@ run_check () {
   python scripts/sanitize_flightlog.py --check fixtures/raw
   python scripts/check_ste.py README.md ROADMAP.md docs/*.md docs/adr/*.md docs/qa/*.md \
     fixtures/SANITIZATION.md fixtures/reference/README.md site/src/*.md
-  python -m pytest tests/ -q
+  python -m pytest tests/ -q || {
+    echo "Hint: test_gold.py compares the last build with the fixtures. After a build" >&2
+    echo "with a store or with --live, run FLIGHT_STORE_DIR= ./demo.sh build first." >&2
+    exit 1
+  }
   done_in
 }
 
@@ -94,7 +117,7 @@ run_raw () {
   banner "Raw, JSONL to Hive partitioned Parquet, keyed on the server clock"
   echo "  source: $SOURCE_LABEL"
   rm -rf warehouse/raw
-  duckdb "$DB" -c "SET variable raw_glob = '$SOURCE_GLOB';" -f pipeline/00_raw.sql
+  duckdb "$DB" -c "SET variable raw_glob = '$SOURCE_GLOB'; $store_settings" -f pipeline/00_raw.sql
   find warehouse/raw -name '*.parquet' | sed 's/^/  /'
   duckdb "$DB" -c "SELECT count(*) AS records_landed FROM read_parquet('warehouse/raw/**/*.parquet');"
   done_in

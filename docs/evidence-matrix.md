@@ -44,7 +44,7 @@ Each claim on this page maps to one of three things:
 | Dimension coverage | state 11/15, mode 1/3, map 3/5, char 4/5, boss 4/5 | `dimension_coverage` |
 | Full run, cold | 3 to 5 seconds | `./demo.sh` |
 | crow-archer tests | 1968 in 75 files | `npm test` |
-| PostgreSQL relations loaded | Every published file, 36 today | `./demo.sh load` |
+| PostgreSQL relations loaded | Every published file, 48 today | `./demo.sh load` |
 | Full run with a warm container | 5 seconds | `./demo.sh` |
 | Cold container start, extra | about 9 seconds | `./demo.sh`, container stopped first |
 

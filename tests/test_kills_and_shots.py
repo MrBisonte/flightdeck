@@ -124,6 +124,24 @@ def test_a_retry_does_not_open_with_a_kill(warehouse_of):
                        ).fetchall() == [(1.0, 1)]
 
 
+def test_a_kill_in_the_second_of_the_death_counts(warehouse_of):
+    """The counter with that kill arrives on the gameover beat, after the run."""
+    recording = Recording()
+    recording.beat("CROW_KILLED", kills=1)
+    recording.beat("CROW_KILLED", "CROW_KILLED", state="gameover", kills=3)
+    con = warehouse_of(recording)
+    assert con.execute("SELECT counter_kills, event_kills, agrees FROM kill_reconciliation"
+                       ).fetchall() == [(3, 3, True)]
+
+
+def test_a_counter_reset_after_the_run_takes_nothing_off(warehouse_of):
+    recording = Recording()
+    recording.beat("CROW_KILLED", kills=1)
+    recording.beat(state="menu", kills=0)
+    con = warehouse_of(recording)
+    assert con.execute("SELECT kills FROM fact_run").fetchall() == [(1,)]
+
+
 def test_a_first_fight_keeps_the_ten_kills_before_it(warehouse_of):
     recording = Recording()
     recording.beat(*["CROW_KILLED"] * 10, kills=10)
