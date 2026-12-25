@@ -454,6 +454,8 @@ def command(place, monkeypatch, capsys):
     monkeypatch.setenv("FLIGHT_READ_KEY", READ_KEY + "\n")
     monkeypatch.setenv("RECORDING_CODE_KEY", SECRET)
     monkeypatch.setenv("FLIGHT_SERVER_URL", place.game.url)
+    # These tests read the text for a terminal, also when they run in a workflow.
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
     def _run(*args: str) -> tuple[int, str]:
         code = recordings.main(["--store", str(place.store_dir), *args])
