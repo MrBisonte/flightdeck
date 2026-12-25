@@ -1,0 +1,14 @@
+---
+/** The SQL of a query, folded, with a button that runs it in the browser. */
+import type { Query } from "../lib/queries.ts";
+import SqlBox from "./SqlBox.astro";
+
+interface Props {
+  query: Query;
+}
+const { query } = Astro.props;
+---
+<details>
+  <summary>Show the SQL</summary>
+  <SqlBox><pre data-sql tabindex="0" aria-label="SQL query"><code>{query.sql}</code></pre></SqlBox>
+</details>
