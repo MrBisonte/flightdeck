@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as Plot from "@observablehq/plot";
 import { parseBase, under } from "../src/lib/base.ts";
 import { drawChart } from "../src/lib/chart.ts";
-import { show } from "../src/lib/format.ts";
+import { plain, show } from "../src/lib/format.ts";
 import { letter } from "../src/lib/lettering.ts";
 
 test("SITE_BASE takes any slashes and gives one at each end", () => {
@@ -29,6 +29,17 @@ test("a value reads as a person writes it", () => {
   assert.equal(show(80, { unit: "%" }), "80%");
   assert.equal(show(true), "yes");
   assert.equal(show(null), "n/a");
+});
+
+test("a date and a time from Arrow read as DuckDB prints them", () => {
+  const ms = Date.UTC(2026, 7, 30, 14, 58, 58, 203);
+  assert.equal(plain(ms, "Timestamp<MICROSECOND>"), "2026-08-30 14:58:58.203");
+  assert.equal(plain(Date.UTC(2026, 7, 30, 10), "Timestamp<MICROSECOND, UTC>"), "2026-08-30 10:00:00");
+  assert.equal(plain(Date.UTC(2026, 7, 30), "Date32<DAY>"), "2026-08-30");
+  assert.equal(plain(9e15, "Timestamp<MICROSECOND>"), "out of range");
+  assert.equal(plain(ms, "Float64"), ms);
+  assert.equal(plain(null, "Date32<DAY>"), null);
+  assert.equal(plain(5n, "Int64"), 5);
 });
 
 test("the lettering has every digit and names a character it lacks", () => {

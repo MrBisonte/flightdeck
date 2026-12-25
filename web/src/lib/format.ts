@@ -9,6 +9,23 @@ export interface NumberFormat {
   unit?: string;
 }
 
+/**
+ * One value of an Arrow column, as DuckDB's own command prints it. Arrow gives a
+ * date and a time as milliseconds. type is the name of the column's Arrow type.
+ */
+export function plain(value: unknown, type: string): Value {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number" && /^(Timestamp|Date)/.test(type)) {
+    const moment = new Date(value);
+    if (Number.isNaN(moment.getTime())) return "out of range";
+    const text = moment.toISOString().replace("T", " ").replace("Z", "");
+    return type.startsWith("Date") ? text.slice(0, -13) : text.replace(/\.?0+$/, "");
+  }
+  if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "bigint") return Number(value);
+  return String(value);
+}
+
 /** What a reader sees for one value. A missing value reads "n/a". */
 export function show(value: Value, { digits, unit }: NumberFormat = {}): string {
   if (value === null) return "n/a";

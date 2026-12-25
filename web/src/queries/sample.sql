@@ -1,4 +1,5 @@
--- The page /sample. It uses every shared part once.
+-- The page /sample. It uses every shared part once. A list has a LIMIT, because the
+-- page would grow with each recording and pass the size limit of the tests.
 
 -- name: records
 SELECT landed_records, clean_records, quarantined_records
@@ -22,6 +23,7 @@ SELECT row_number() OVER (ORDER BY started_srv) AS run,
        END AS ending
 FROM fact_run
 ORDER BY run
+LIMIT 20
 
 -- name: counter
 SELECT count(*) AS runs,
@@ -32,3 +34,4 @@ FROM kill_reconciliation
 SELECT character_key AS hero, counter_kills, event_kills, agrees
 FROM kill_reconciliation
 ORDER BY event_kills DESC, run_id
+LIMIT 20

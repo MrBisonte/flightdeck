@@ -1,7 +1,7 @@
 import { AsyncDuckDB, VoidLogger, type AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
 import workerFile from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasmFile from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
-import type { Value } from "../lib/format.ts";
+import { plain, type Value } from "../lib/format.ts";
 import { url } from "../lib/site.ts";
 import { ENGINE } from "../lib/wasm.ts";
 
@@ -65,16 +65,12 @@ export async function runSql(sql: string): Promise<Result> {
   await load(ready, sql);
   const result = await ready.connection.query(sql);
   // By position, because two columns of a query can have one name.
-  const vectors = result.schema.fields.map((_, i) => result.getChildAt(i));
+  const cells = result.schema.fields.map((field, i) => {
+    const vector = result.getChildAt(i);
+    return (r: number) => plain(vector?.get(r), String(field.type));
+  });
   return {
     columns: result.schema.fields.map((field) => String(field.name)),
-    rows: Array.from({ length: result.numRows }, (_, r) => vectors.map((v) => plain(v?.get(r)))),
+    rows: Array.from({ length: result.numRows }, (_, r) => cells.map((cell) => cell(r))),
   };
-}
-
-function plain(value: unknown): Value {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "bigint") return Number(value);
-  return String(value);
 }
