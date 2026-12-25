@@ -139,6 +139,24 @@ def test_a_file_that_another_run_replaced_is_not_overwritten(github, tmp_path):
     assert get(releases(), MONTH, tmp_path) == "theirs"
 
 
+def test_an_upload_of_another_run_is_not_taken_for_this_one(github, tmp_path):
+    """A `delete` on a computer can upload in the second between this run's upload and
+    its next list. Taking that file for ours would confirm recordings nobody stored."""
+    put(releases(), MONTH, "old", tmp_path)
+    theirs = tmp_path / MONTH.replace(".parquet", ".new.parquet")
+    theirs.write_text("theirs", "utf-8")
+
+    def interrupted(*args: str) -> str:
+        printed = in_process(*args)
+        if args[:2] == ("release", "upload"):
+            in_process("release", "upload", "data-2026-12", str(theirs), "--clobber")
+        return printed
+
+    with pytest.raises(StoreError, match="same time"):
+        put(ReleaseStore("owner/name", interrupted), MONTH, "mine", tmp_path)
+    assert get(releases(), MONTH, tmp_path) == "old"
+
+
 def test_a_missing_gh_is_an_error_with_a_hint(monkeypatch):
     monkeypatch.setenv("PATH", "")
     with pytest.raises(StoreError) as error:

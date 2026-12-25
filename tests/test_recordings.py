@@ -25,6 +25,7 @@ READ_KEY = "obviously-fake-read-key"
 SECRET = "obviously-fake-code-key-" * 2
 KEY = CodeKey(SECRET)
 NOW = 1_798_000_000.0
+DAY = 24 * 60 * 60
 
 CID_A = "aaaaaaaa-a550-468f-836b-729691f60b54"
 CID_B = "bbbbbbbb-a550-468f-836b-729691f60b54"
@@ -52,6 +53,13 @@ class Place:
         name = name or name_of(recording.cid)
         write_log(self.game.folder / name, recording.records)
         return name
+
+    def ran_since(self, days_ago: float, last_days_ago: float = 1) -> None:
+        """As if the job had run each day from days_ago to last_days_ago."""
+        first, last = (NOW - days * DAY for days in (days_ago, last_days_ago))
+        with recordings.library(FolderStore(self.store_dir)) as (_, books, _):
+            books.record_success(first, 0, 0, first)
+            books.record_success(last, 0, 0, first)
 
     def fetch(self, store=None, **options):
         return recordings.fetch(store or FolderStore(self.store_dir),
@@ -235,9 +243,6 @@ def test_a_hang_up_on_one_download_does_not_stop_the_others(place):
     assert (report.stored, len(report.failures)) == (1, 1)
 
 
-DAY = 24 * 60 * 60
-
-
 def bad_recordings(place, days_old: float) -> dict[Refusal, str]:
     bad = {
         Refusal.NO_NOTICE: place.put(play("no-notice-0001", notice=None)),
@@ -251,6 +256,7 @@ def bad_recordings(place, days_old: float) -> dict[Refusal, str]:
 
 
 def test_a_bad_recording_waits_for_25_days(place):
+    place.ran_since(100)
     bad = bad_recordings(place, days_old=24.99)
     report = place.fetch(max_bytes=50_000)
     assert ({r for _, r in report.refused}, report.let_go) == (set(bad), [])
@@ -259,10 +265,31 @@ def test_a_bad_recording_waits_for_25_days(place):
 
 def test_after_25_days_a_bad_recording_is_confirmed_and_not_stored(place):
     """The server's own cleanup then removes it, so refused files cannot fill it."""
+    place.ran_since(100)
     bad = bad_recordings(place, days_old=25)
     report = place.fetch(max_bytes=50_000)
     assert ({r for _, r in report.let_go}, report.refused) == (set(bad), [])
     assert (place.rows(), place.game.waiting(), report.stored) == ({}, [], 0)
+
+
+@pytest.mark.parametrize("first, last", [(None, None), (24.9, 1), (100, 4)])
+def test_a_first_run_and_an_outage_start_the_25_days_again(place, first, last):
+    """Nobody saw a warning about the recording on the days the job did not run."""
+    if first:
+        place.ran_since(first, last)
+    bad = bad_recordings(place, days_old=60)
+    report = place.fetch(max_bytes=50_000)
+    assert ({r for _, r in report.refused}, report.let_go) == (set(bad), [])
+    assert sorted(place.game.waiting()) == sorted(bad.values())
+
+
+def test_the_days_the_job_ran_add_up(place):
+    now = NOW - 30 * DAY
+    bad = bad_recordings(place, days_old=60)
+    server = RecordingServer(place.game.url, READ_KEY)
+    let_go = [len(recordings.fetch(FolderStore(place.store_dir), server, KEY,
+                                   lambda: now + day * DAY, 50_000).let_go) for day in range(27)]
+    assert let_go == [0] * 25 + [len(bad), 0]
 
 
 def test_an_old_recording_that_is_good_is_stored(place):
@@ -274,6 +301,7 @@ def test_an_old_recording_that_is_good_is_stored(place):
 @pytest.mark.parametrize("answer", ["cut", 500])
 def test_an_old_recording_that_did_not_arrive_is_never_let_go(place, answer):
     """A failed download says nothing about the recording."""
+    place.ran_since(100)
     name = place.put(play(CID_A))
     os.utime(place.game.folder / name, (NOW - 26 * DAY,) * 2)
     place.game.broken["GET", name] = answer
@@ -283,6 +311,7 @@ def test_an_old_recording_that_did_not_arrive_is_never_let_go(place, answer):
 
 
 def test_an_old_recording_that_grew_since_the_list_is_not_let_go(place):
+    place.ran_since(100)
     recording = play(CID_A, notice=None)
     name = place.put(recording)
     os.utime(place.game.folder / name, (NOW - 26 * DAY,) * 2)
@@ -349,6 +378,18 @@ def test_the_public_list_of_deleted_codes_holds_no_code(place):
     assert rows == [(KEY.tag(CID_A[:8]), NOW)]
 
 
+def test_a_recording_goes_by_its_public_id_when_nobody_has_the_code(place):
+    """The store keeps no code, and a harmful recording has no player who sends one."""
+    place.put(play(CID_A)), place.put(play(CID_B))
+    place.fetch()
+    assert place.delete(page_load_hash(CID_A)) == (1, 4)
+    assert place.rows() == {page_load_hash(CID_B): 4}
+    place.put(play(CID_A, beats=5))
+    assert place.fetch().blocked == 1
+    with pytest.raises(RecordingError, match="no recording with this id"):
+        place.delete(page_load_hash(CID_C))
+
+
 @pytest.mark.parametrize("code", ["", "aaaaaaa", CID_A, "aaaa aaa", "../aaaaa"])
 def test_a_code_of_another_shape_is_refused(place, code):
     with pytest.raises(RecordingError):
@@ -383,6 +424,16 @@ def test_an_import_does_not_bring_a_deleted_code_back(place, tmp_path):
     with pytest.raises(RecordingError, match="deleted code"):
         recordings.import_folder(FolderStore(place.store_dir), KEY, tmp_path / "old",
                                  frozenset({CID_A}))
+
+
+def test_an_import_refuses_what_the_fixtures_already_hold(place):
+    """The pipeline reads both, so such a page load would count twice."""
+    fixtures = ROOT / "fixtures" / "raw"
+    record = json.loads(next(fixtures.glob("session-2026-09-17*")).open(encoding="utf-8").readline())
+    with pytest.raises(RecordingError, match="fixtures"):
+        recordings.import_folder(FolderStore(place.store_dir), KEY, fixtures,
+                                 frozenset({record["cid"]}))
+    assert place.rows() == {}
 
 
 def test_a_pull_copies_the_months_and_the_last_fetch(place, tmp_path):
@@ -427,9 +478,11 @@ def test_the_commands_say_what_they_did(place, command):
     assert (code, "0 recordings in the store have this code" in text) == (3, True)
 
 
-def test_the_run_says_how_many_recordings_it_let_go(place, command):
+def test_the_run_says_how_many_recordings_it_let_go(place, command, monkeypatch):
     name = place.put(play(CID_B, notice=None))
     os.utime(place.game.folder / name, (1_700_000_000,) * 2)
+    monkeypatch.setattr(recordings.time, "time", lambda: NOW)
+    place.ran_since(100)
     code, text = command("fetch")
     assert code == 0
     assert "let go    1 were refused for 25 days" in text

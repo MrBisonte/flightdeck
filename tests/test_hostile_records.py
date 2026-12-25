@@ -25,6 +25,7 @@ HOSTILE = {
     "a huge negative number": -9_000_000_000_000_000_000,
     "a float past double": 10 ** 400,
     "a fraction": 1.5,
+    "a huge fraction": 1e308,
     "null": None,
     "an object": {"a": 1},
     "a list": [1, None, "x"],
@@ -110,6 +111,16 @@ def test_a_bad_value_anywhere_leaves_the_build_standing(both, bad):
     for build in ("build_otlp_logs", "build_otlp_traces", "build_otlp_metrics",
                   "build_cloudevents"):
         json.dumps(export[build](con), allow_nan=False)
+
+
+def test_event_ids_at_both_ends_of_the_range_leave_the_build_standing(both):
+    """The gap between the two is wider than an INTEGER."""
+    recording = Recording(cid="hostile-0002")
+    first, last = recording.event("CROW_KILLED"), recording.event("CROW_KILLED")
+    recording.beat(first | {"id": -2147483647}, last | {"id": 2147483647})
+    con = both([json.dumps(r) for r in recording.records])
+    publish(con)
+    assert con.execute("SELECT events_lost FROM home_facts").fetchone()[0] > 2 ** 32 - 10
 
 
 @pytest.mark.parametrize("line", ['{"kind": "beat", "wall": 1', "not json", "[1, 2]", "7", "null"])
