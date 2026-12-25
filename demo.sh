@@ -104,7 +104,7 @@ run_check () {
   bash scripts/scan_secrets.sh
   python scripts/sanitize_flightlog.py --check fixtures/raw
   python scripts/check_ste.py README.md ROADMAP.md docs/*.md docs/adr/*.md docs/qa/*.md \
-    fixtures/SANITIZATION.md fixtures/reference/README.md site/src/*.md
+    fixtures/SANITIZATION.md fixtures/reference/README.md site/src/*.md web/README.md
   python -m pytest tests/ -q || {
     echo "Hint: test_gold.py compares the last build with the fixtures. After a build" >&2
     echo "with a store or with --live, run FLIGHT_STORE_DIR= ./demo.sh build first." >&2
