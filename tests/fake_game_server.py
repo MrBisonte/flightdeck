@@ -29,7 +29,8 @@ class FakeGame:
 
     def listing(self) -> dict:
         return {"recordings": [
-            {"name": p.name, "bytes": p.stat().st_size, "lastWrite": 0,
+            {"name": p.name, "bytes": p.stat().st_size,
+             "lastWrite": int(p.stat().st_mtime * 1000),
              "closed": p.name not in self.open,
              "copied": self.confirmed.get(p.name) == self.sha256(p.name)}
             for p in sorted(self.folder.glob("*.jsonl"))]}

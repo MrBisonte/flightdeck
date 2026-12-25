@@ -19,6 +19,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Iterator
 
 from recording_rows import RecordingError, Refusal, Refused
 
@@ -52,6 +53,7 @@ class Listed:
 
     name: str = dataclasses.field(repr=False)
     bytes: int
+    last_write: int               # milliseconds since 1970, on the server's clock
     closed: bool
     copied: bool
 
@@ -67,10 +69,11 @@ def _listed(row) -> Listed | None:
     """A row the server's contract allows, or None."""
     if not isinstance(row, dict):
         return None
-    name, size = row.get("name"), row.get("bytes")
-    if not (isinstance(name, str) and SERVED_NAME.fullmatch(name) and isinstance(size, int)):
+    name, size, last_write = row.get("name"), row.get("bytes"), row.get("lastWrite")
+    if not (isinstance(name, str) and SERVED_NAME.fullmatch(name) and isinstance(size, int)
+            and isinstance(last_write, int)):
         return None
-    return Listed(name, size, row.get("closed") is True, row.get("copied") is True)
+    return Listed(name, size, last_write, row.get("closed") is True, row.get("copied") is True)
 
 
 class RecordingServer:
@@ -100,24 +103,43 @@ class RecordingServer:
     def download(self, recording: Listed, target: pathlib.Path, max_bytes: int) -> str:
         """Write the file to target. Returns the sha256 of the bytes that arrived."""
         digest, size = hashlib.sha256(), 0
+        with target.open("wb") as out:
+            for chunk in self._chunks(recording):
+                size += len(chunk)
+                if size > max_bytes:
+                    raise Refused(Refusal.TOO_LARGE)
+                digest.update(chunk)
+                out.write(chunk)
+        return digest.hexdigest()
+
+    def sha256(self, recording: Listed) -> str:
+        """The sha256 of a file of any size, which is not kept. Refused when the file is
+        no longer the one in the list."""
+        digest, size = hashlib.sha256(), 0
+        for chunk in self._chunks(recording):
+            size += len(chunk)
+            digest.update(chunk)
+        if size != recording.bytes:
+            raise Refused(Refusal.NOT_SENT)
+        return digest.hexdigest()
+
+    def _chunks(self, recording: Listed) -> Iterator[bytes]:
+        """The file in parts. Refused at the end when a part is missing."""
+        size = 0
         try:
-            with self._open(f"/{recording.name}") as answer, target.open("wb") as out:
+            with self._open(f"/{recording.name}") as answer:
                 announced = int(answer.headers.get("content-length", "-1"))
                 while chunk := self._bytes(answer, CHUNK):
                     size += len(chunk)
-                    if size > max_bytes:
-                        raise Refused(Refusal.TOO_LARGE)
-                    digest.update(chunk)
-                    out.write(chunk)
+                    yield chunk
         except urllib.error.HTTPError:
             raise Refused(Refusal.NOT_SENT) from None
         # http.client reads a cut stream as a short file and says nothing.
         if size != announced:
             raise Refused(Refusal.NOT_SENT)
-        return digest.hexdigest()
 
     def confirm(self, recording: Listed, sha256: str) -> Confirmation:
-        """Tell the server that these bytes are stored. It may then delete them."""
+        """Tell the server that it may delete these bytes, 30 days after their last write."""
         try:
             with self._open(f"/{recording.name}/copied",
                             json.dumps({"sha256": sha256}).encode()) as answer:

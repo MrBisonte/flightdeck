@@ -44,6 +44,10 @@ REPOSITORY = "MrBisonte/flightdeck"
 #: A record a second for a whole day is 70 MB, at the 820 bytes a fixture record has.
 MAX_BYTES = 200_000_000
 
+#: How long a refused recording waits for somebody to look at the reason. The server
+#: deletes a confirmed file 30 days after its last write, so this comes before that.
+LET_GO_AFTER_MS = 25 * 24 * 60 * 60 * 1000
+
 #: How many refused recordings the log names.
 MAX_NAMED = 20
 
@@ -148,6 +152,8 @@ class FetchReport:
     changed: int = 0
     lines_left_out: int = 0
     refused: list[tuple[str, Refusal]] = dataclasses.field(default_factory=list)
+    #: Refused for 25 days, and now confirmed without a copy.
+    let_go: list[tuple[str, Refusal]] = dataclasses.field(default_factory=list)
     unread_fields: set[str] = dataclasses.field(default_factory=set)
     #: A connection or a confirmation that failed. The run is no success then.
     failures: list[ServerError] = dataclasses.field(default_factory=list)
@@ -155,18 +161,21 @@ class FetchReport:
 
 @dataclasses.dataclass(frozen=True)
 class Copy:
-    """A recording that is downloaded and safe, and not yet confirmed."""
+    """A recording whose bytes the server may delete once they are confirmed."""
 
     recording: Listed
     sha256: str
-    month: str | None             # None for a deleted code: nothing to store
+    month: str | None = None              # None when nothing of it is stored
+    refusal: Refusal | None = None        # why, unless its code is deleted
 
 
 class Fetch:
-    """One run. Each recording is confirmed after the store holds it, never before."""
+    """One run. A recording is confirmed after the store holds it, never before. One
+    that the store must not hold is confirmed for a deleted code, or after 25 days."""
 
     def __init__(self, server: RecordingServer, key: CodeKey, con, books: Library,
-                 work: pathlib.Path) -> None:
+                 work: pathlib.Path, now: float) -> None:
+        self._now = now
         self._server, self._key, self._books, self._work = server, key, books, work
         self._rows = SafeRows(con, key)
         self.report = FetchReport()
@@ -185,13 +194,22 @@ class Fetch:
 
     def _try_copy(self, recording: Listed, max_bytes: int) -> Copy | None:
         try:
-            return self._copy(recording, max_bytes)
+            return self._copy_or_let_go(recording, max_bytes)
         except Refused as refused:
-            self.report.refused.append((session_of(recording.name) or "another name",
-                                        refused.reason))
+            self.report.refused.append((label(recording), refused.reason))
         except NoAnswer as failure:
             self.report.failures.append(failure)
         return None
+
+    def _copy_or_let_go(self, recording: Listed, max_bytes: int) -> Copy:
+        try:
+            return self._copy(recording, max_bytes)
+        except Refused as refused:
+            waited = self._now * 1000 - recording.last_write
+            # A failed download says nothing about the recording itself.
+            if waited < LET_GO_AFTER_MS or refused.reason is Refusal.NOT_SENT:
+                raise
+            return Copy(recording, self._server.sha256(recording), refusal=refused.reason)
 
     def _copy(self, recording: Listed, max_bytes: int) -> Copy:
         page = PageLoad.from_name(recording.name)
@@ -202,7 +220,7 @@ class Fetch:
         local = self._work / "download.jsonl"
         sha256 = self._server.download(recording, local, max_bytes)
         if self._books.is_deleted(self._key.tag(page.code)):
-            return Copy(recording, sha256, None)
+            return Copy(recording, sha256)
         self._rows.read(local)
         self._rows.require_notice(page)
         self._rows.add(page)
@@ -217,17 +235,24 @@ class Fetch:
             return
         if answer is Confirmation.CHANGED:
             self.report.changed += 1
+        elif copy.refusal:
+            self.report.let_go.append((label(copy.recording), copy.refusal))
         elif copy.month is None:
             self.report.blocked += 1
         else:
             self.report.stored += 1
 
 
+def label(recording: Listed) -> str:
+    """What the public log calls a recording."""
+    return session_of(recording.name) or "another name"
+
+
 def fetch(store: Store, server: RecordingServer, key: CodeKey, now: Callable[[], float],
           max_bytes: int = MAX_BYTES) -> FetchReport:
     """Copy what is new. Raises, and confirms nothing more, when the store fails."""
     with library(store) as (con, books, work):
-        report = Fetch(server, key, con, books, work).run(max_bytes)
+        report = Fetch(server, key, con, books, work, now()).run(max_bytes)
         if not report.failures:
             books.record_success(now(), report.stored, len(report.refused))
     return report
@@ -243,11 +268,24 @@ def describe(report: FetchReport) -> Iterable[str]:
         yield f"left out  {report.lines_left_out} lines that are no record of their page load"
     for reason, count in collections.Counter(r for _, r in report.refused).items():
         yield f"refused   {count} stay on the server: {reason.value}"
-    for session_id, reason in report.refused[:MAX_NAMED]:
+    yield from named(report.refused)
+    if report.let_go:
+        yield (f"let go    {len(report.let_go)} were refused for 25 days. Confirmed to the server, "
+               "not stored")
+        yield from named(report.let_go)
+    # The game writes many keys in `data`, so they get a line of their own. Together,
+    # they would push a new field out of the list.
+    data_keys = {name for name in report.unread_fields if name.startswith("events.data.")}
+    for title, names in (("new field", report.unread_fields - data_keys),
+                         ("ignored  ", data_keys)):
+        if names:
+            yield (f"{title} {', '.join(sorted(names)[:MAX_NAMED])}. "
+                   "The pipeline does not read it, so it is not stored")
+
+
+def named(recordings: list[tuple[str, Refusal]]) -> Iterable[str]:
+    for session_id, reason in recordings[:MAX_NAMED]:
         yield f"          {session_id}  {reason.name}"
-    if report.unread_fields:
-        yield "new field " + ", ".join(sorted(report.unread_fields)[:MAX_NAMED]) \
-            + ". The raw layer does not name it, so it is not stored"
 
 
 # --------------------------------------------------------------------------
@@ -333,6 +371,9 @@ def run_fetch(args, store: Store) -> int:
     print("\n".join(describe(report)))
     if report.refused:
         warn(f"{len(report.refused)} recordings stay on the server and are not in the store.")
+    if report.let_go:
+        warn(f"{len(report.let_go)} recordings are let go: refused for 25 days. The server deletes "
+             "them 30 days after their last write.")
     if report.failures:
         failure = report.failures[0]
         raise ServerError(f"{len(report.failures)} recordings are not done. {failure}",

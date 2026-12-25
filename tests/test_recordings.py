@@ -3,8 +3,8 @@
 The promise under test: a recording is confirmed only after the store holds it,
 so a stop between any two steps loses nothing, and a second run repeats nothing.
 """
-import contextlib
 import json
+import os
 import pathlib
 import sys
 
@@ -235,6 +235,69 @@ def test_a_hang_up_on_one_download_does_not_stop_the_others(place):
     assert (report.stored, len(report.failures)) == (1, 1)
 
 
+DAY = 24 * 60 * 60
+
+
+def bad_recordings(place, days_old: float) -> dict[Refusal, str]:
+    bad = {
+        Refusal.NO_NOTICE: place.put(play("no-notice-0001", notice=None)),
+        Refusal.NO_PAGE_LOAD: place.put(play(CID_C), "session-2026-12-25T01-02-03-456Z.jsonl"),
+        Refusal.TOO_LARGE: place.put(play("too-large-0001", beats=300)),
+        Refusal.NO_RECORDS: place.put(play(CID_C), name_of("other-cid-0001")),
+    }
+    for name in bad.values():
+        os.utime(place.game.folder / name, (NOW - days_old * DAY,) * 2)
+    return bad
+
+
+def test_a_bad_recording_waits_for_25_days(place):
+    bad = bad_recordings(place, days_old=24.99)
+    report = place.fetch(max_bytes=50_000)
+    assert ({r for _, r in report.refused}, report.let_go) == (set(bad), [])
+    assert sorted(place.game.waiting()) == sorted(bad.values())
+
+
+def test_after_25_days_a_bad_recording_is_confirmed_and_not_stored(place):
+    """The server's own cleanup then removes it, so refused files cannot fill it."""
+    bad = bad_recordings(place, days_old=25)
+    report = place.fetch(max_bytes=50_000)
+    assert ({r for _, r in report.let_go}, report.refused) == (set(bad), [])
+    assert (place.rows(), place.game.waiting(), report.stored) == ({}, [], 0)
+
+
+def test_an_old_recording_that_is_good_is_stored(place):
+    os.utime(place.game.folder / place.put(play(CID_A)), (NOW - 200 * DAY,) * 2)
+    assert place.fetch().stored == 1
+    assert place.rows() == {page_load_hash(CID_A): 4}
+
+
+@pytest.mark.parametrize("answer", ["cut", 500])
+def test_an_old_recording_that_did_not_arrive_is_never_let_go(place, answer):
+    """A failed download says nothing about the recording."""
+    name = place.put(play(CID_A))
+    os.utime(place.game.folder / name, (NOW - 26 * DAY,) * 2)
+    place.game.broken["GET", name] = answer
+    report = place.fetch()
+    assert ([r for _, r in report.refused], report.let_go) == ([Refusal.NOT_SENT], [])
+    assert place.game.waiting() == [name]
+
+
+def test_an_old_recording_that_grew_since_the_list_is_not_let_go(place):
+    recording = play(CID_A, notice=None)
+    name = place.put(recording)
+    os.utime(place.game.folder / name, (NOW - 26 * DAY,) * 2)
+
+    class GrowingServer(RecordingServer):
+        def sha256(self, listed):
+            recording.beat(kills=4)
+            place.put(recording)
+            return super().sha256(listed)
+
+    report = recordings.fetch(FolderStore(place.store_dir),
+                              GrowingServer(place.game.url, READ_KEY), KEY, lambda: NOW)
+    assert (report.let_go, place.game.waiting()) == ([], [name])
+
+
 # --------------------------------------------------------------------------
 # Delete
 # --------------------------------------------------------------------------
@@ -364,6 +427,23 @@ def test_the_commands_say_what_they_did(place, command):
     assert (code, "0 recordings in the store have this code" in text) == (3, True)
 
 
+def test_the_run_says_how_many_recordings_it_let_go(place, command):
+    name = place.put(play(CID_B, notice=None))
+    os.utime(place.game.folder / name, (1_700_000_000,) * 2)
+    code, text = command("fetch")
+    assert code == 0
+    assert "let go    1 were refused for 25 days" in text
+    assert "WARNING: 1 recordings are let go" in text
+
+
+def test_the_keys_of_free_form_data_do_not_hide_a_new_field():
+    report = recordings.FetchReport(
+        unread_fields={"pulse.stamina", *(f"events.data.k{i}" for i in range(50))})
+    new, ignored = [line for line in recordings.describe(report) if "does not" in line]
+    assert "pulse.stamina" in new and "events.data" not in new
+    assert "events.data.k0" in ignored
+
+
 @pytest.mark.parametrize("variable, value, expected", [
     ("FLIGHT_READ_KEY", "", "FLIGHT_READ_KEY is not set"),
     ("FLIGHT_READ_KEY", "wrong", "refused FLIGHT_READ_KEY (401)"),
@@ -392,7 +472,7 @@ def test_a_server_that_gives_no_list_is_an_error(place, command, answer, expecte
 
 def test_a_row_with_a_hostile_name_is_not_asked_for(place):
     place.game.broken["GET", ""] = json.dumps({"recordings": [
-        {"name": name, "bytes": 1, "closed": True, "copied": False}
+        {"name": name, "bytes": 1, "lastWrite": 1, "closed": True, "copied": False}
         for name in ("../../etc/passwd", "session-a.jsonl/../x", 7, "session-a\r\nX: 1.jsonl")]
         + [7, None, {}]}).encode()
     assert place.fetch().stored == 0
