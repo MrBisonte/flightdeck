@@ -1,0 +1,76 @@
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--title); color: var(--bone); font: 400 17px/1.55 var(--read); }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+svg { display: block; }
+a { color: var(--phosphor); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 3px; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+h1, h2, h3 { font-family: var(--term); font-weight: 700; line-height: 1.15; text-wrap: balance; overflow-wrap: break-word; }
+h1 { font-size: clamp(29px, 4vw, 44px); letter-spacing: -.02em; }
+h2 { font-size: clamp(25px, 3.1vw, 36px); letter-spacing: -.02em; }
+h3 { font-size: clamp(20px, 2vw, 24px); letter-spacing: -.01em; }
+pre { margin: 0; overflow-x: auto; font: 400 16px/1.5 var(--code); }
+
+.wrap { width: min(100% - 2 * var(--gut), var(--wrap)); margin-inline: auto; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dim { color: var(--bone-dim); }
+.lede { max-width: 62ch; margin-top: 10px; }
+
+/* A panel with a border. */
+.card { background: var(--panel); border: 2px solid var(--line); padding: clamp(16px, 2.6vw, 30px); min-width: 0; }
+/* A panel for what the checks refused. */
+.refused { border: 2px solid var(--refused); background: var(--refused-ground); padding: 8px 10px; }
+.refused b { color: var(--refused); font-family: var(--term); }
+
+/* Equal columns that fall to one on a phone. */
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; margin-top: 28px; }
+
+/* The main link of a section. `alt` is the quiet one. */
+.go { display: inline-block; margin-top: 20px; font: 700 19px/1.2 var(--term); color: var(--button-ink); background: var(--phosphor); padding: 15px 22px; text-decoration: none; }
+.go:hover { background: var(--button-hover); }
+.go.alt { background: none; color: var(--phosphor); box-shadow: inset 0 0 0 2px var(--phosphor); }
+.go.alt:hover { background: var(--selected); }
+
+button { font: 700 17px/1.2 var(--term); color: var(--button-ink); background: var(--phosphor); border: 0; padding: 13px 18px; min-height: 44px; cursor: pointer; }
+button:hover { background: var(--button-hover); }
+button[disabled] { background: var(--bone-dim); cursor: progress; }
+
+details { margin-top: 14px; border: 2px solid var(--line); min-width: 0; }
+summary { cursor: pointer; padding: 11px 14px; font: 700 17px/1.3 var(--term); color: var(--phosphor); }
+summary:hover { background: var(--selected); }
+details[open] > summary { border-bottom: 2px solid var(--line); }
+details > :not(summary) { margin: 14px; }
+
+/* The corners of the game's title screen. */
+.screen { position: relative; padding: 20px 26px 16px; }
+.screen::before, .screen::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(var(--phosphor-low) 0 0) 0 0 / 22px 2px,
+    linear-gradient(var(--phosphor-low) 0 0) 0 0 / 2px 22px,
+    linear-gradient(var(--phosphor-low) 0 0) 100% 0 / 22px 2px,
+    linear-gradient(var(--phosphor-low) 0 0) 100% 0 / 2px 22px;
+  background-repeat: no-repeat;
+}
+.screen::after { transform: scaleY(-1); }
+
+/* Tables, from DataTable.astro and from a query the reader runs. */
+.scroll { overflow-x: auto; margin-top: 14px; }
+.table { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; }
+.table caption { text-align: left; color: var(--bone-dim); padding-bottom: 6px; }
+.table th, .table td { padding: 9px 18px 9px 0; text-align: left; vertical-align: top; font-weight: 400; }
+.table :is(th, td):last-child { padding-right: 0; }
+.table thead th { color: var(--bone-dim); vertical-align: bottom; }
+.table tbody tr { border-top: 1px solid var(--rule); }
+.table .n { text-align: right; white-space: nowrap; }
+
+/* Motion needs `@media (prefers-reduced-motion: no-preference)`. This block
+   stops any that a page forgets to put there. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@media (max-width: 760px) {
+  .screen { padding: 18px 14px; }
+}

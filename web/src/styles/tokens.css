@@ -1,0 +1,45 @@
+/* The colours, type and widths of the site. The one place they are set.
+   test/contrast.test.ts reads this file. */
+:root {
+  color-scheme: dark;
+
+  /* Grounds. One per level of the game. */
+  --title: #000000;
+  --forest: #0c120b;
+  --castle: #14161b;
+  --lair: #17130f;
+  --bastion: #1b1813;
+  --panel: #0b0c0f;
+  --selected: #0b2206;
+  --refused-ground: #1f0d0a;
+
+  /* Ink. Each one is readable as text on every ground above. */
+  --bone: #ece3cb;
+  --bone-dim: #b9af95;
+  --phosphor: #39ff14;
+  --gold: #ffd23c;
+  --refused: #ff7a66;
+
+  /* Ink on a phosphor button. */
+  --button-ink: #041400;
+  --button-hover: #8cff75;
+
+  /* Lines. Never text. */
+  --line: #3d4048;
+  --rule: #332c24;
+  --phosphor-low: #1a7a08;
+
+  /* Chart marks. */
+  --crow: #7a8fd8;
+  --skeleton: #b8862a;
+  --bolt: #7a86f0;
+  --ice: #40d0f0;
+
+  /* Type. Fonts of the reader's system, so the site ships no font file. */
+  --read: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+  --term: "Courier New", Courier, "Liberation Mono", monospace;
+  --code: Consolas, "Cascadia Mono", Menlo, monospace;
+
+  --wrap: 1120px;
+  --gut: clamp(16px, 4vw, 40px);
+}
