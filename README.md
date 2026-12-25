@@ -92,6 +92,17 @@ that throttling does not explain.
 | `kill_reconciliation` | Does the HUD counter agree with the crow kills in the event ring? |
 | `run_funnel` | How far did each run get? |
 | `character_combat` | How does each character fight? |
+| `home_facts` | What does the whole warehouse hold, in one row? |
+| `refused_by_reason` | How many records did each contract rule refuse? |
+| `fact_stage` | What happened on each map of a run, and how did the player leave it? |
+| `stage_progress` | How many runs reached each map, and how did they end there? |
+| `hero_actions` | Which weapons and abilities did each character use, and which does the log not show? |
+| `run_replay` | What happened in one run, on one time axis? |
+| `kill_group_summary` | How many kills came in bursts and streaks, per character? |
+| `kill_group_sizes` | How big were the bursts and the streaks? |
+| `build_summary` | What did each game version do: play, deaths, bosses, errors, alarms? |
+| `build_hero_balance` | How strong is each character in each game version? |
+| `build_incidents` | Which errors and alarms did each game version have? |
 
 ## Layout
 

@@ -57,7 +57,7 @@ flowchart LR
   subgraph C["3. PIPELINE, this repository"]
     raw[("RAW<br/>Parquet, partitioned")]
     typed[("TYPED<br/>8 relations + quarantine")]
-    cur[("CURATED<br/>11 views")]
+    cur[("CURATED<br/>13 views")]
     gold[("GOLD<br/>dimensions and facts,<br/>at the run grain")]
     pub[("PUBLISHED<br/>Parquet, ZSTD")]
     raw -.->|"DuckDB SQL<br/>in process"| typed
@@ -311,7 +311,7 @@ flowchart LR
   fix -->|00_raw| rawp[("warehouse/raw<br/>session_date / session_id")]
   ref[("fixtures/reference")] --> typed
   rawp -.->|10_typed| typed[("sessions, beats, pulses,<br/>events, alarms, blockers,<br/>errors, spans")]
-  typed -.->|20_curated| cur["11 views"]
+  typed -.->|20_curated| cur["13 views"]
   cur -.->|22_gold| gold["dimensions and facts"]
   gold -->|25_publish| cparq[("warehouse/curated")]
   cparq ==>|30_load_postgres| pg[("postgres<br/>curated.*")]

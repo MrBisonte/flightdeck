@@ -54,9 +54,9 @@ each one uses, so the arrows here carry no notation.
 | 5 | `10_typed.sql` writes `quarantine` | DuckDB SQL, in process | `landed` | `quarantine` table | Six contract rules, each with a reason. One row per broken record |
 | 6 | `10_typed.sql` defines `clean` | DuckDB SQL, in process | `landed`, `quarantine` | `clean` view | `clean` is `landed` minus `quarantine` |
 | 7 | `10_typed.sql` unnests `clean` into eight entities | DuckDB SQL, in process | `clean` | 8 tables | Four nested columns flatten into child rows |
-| 8 | `20_curated.sql` defines eleven views | DuckDB SQL, in process | entities | views | Every business number lives here, and only here |
-| 9 | `22_gold.sql` builds 26 tables and views: dimensions, facts and metric views | DuckDB SQL, in process | entities, reference views | tables | The run grain, which a page load does not give |
-| 10 | `25_publish.sql` copies 36 relations to Parquet | `COPY` to local disk, push | views, tables | `warehouse/curated/*.parquet` | ZSTD compression |
+| 8 | `20_curated.sql` defines thirteen views | DuckDB SQL, in process | entities | views | Every business number lives here, and only here |
+| 9 | `22_gold.sql` builds 40 tables and views: dimensions, facts and metric views | DuckDB SQL, in process | entities, reference views | tables | The run grain, which a page load does not give |
+| 10 | `25_publish.sql` copies 47 relations to Parquet | `COPY` to local disk, push | views, tables | `warehouse/curated/*.parquet` | ZSTD compression |
 | 11 | `30_load_postgres.py` loads every published relation | libpq over TCP 55432, push | Parquet | PostgreSQL | One table per file in `warehouse/curated` |
 | 12 | `40_export.py` prints payloads in two formats | local file read, then stdout | Parquet | stdout, files | The exporter makes no network call |
 | 13 | The site queries the Parquet in the browser | HTTPS GET, then DuckDB WebAssembly in the tab, pull | Parquet | rendered page | The site holds no query the pipeline holds |
