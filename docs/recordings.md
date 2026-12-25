@@ -82,7 +82,7 @@ build without a store.
 
 ### What a record keeps
 
-Anybody can post to the game server. So the job copies no text. It reads each
+Anybody can post to the game server. So the job copies no free text. It reads each
 record under the schema in `pipeline/00_raw.sql` and builds a new one, by type.
 
 | In the recording | In the store |
@@ -92,21 +92,31 @@ record under the schema in `pipeline/00_raw.sql` and builds a new one, by type.
 | `cid` | The same hash as `page_load` |
 | `build` | The build id, by the `build_name` rule |
 | `ua` | The browser family |
-| `href`, `msg`, `stack` | `withheld` |
-| A log message of any source but the game's event bus | `withheld` |
-| `events.data` | Empty |
-| A field the raw layer does not name | Dropped. The job prints its name, never its value |
+| `href` | The origin and `/`, when [origins.csv](../fixtures/reference/origins.csv) lets it publish. A withheld local origin becomes `http://localhost/`, and one that no row names becomes `http://masked.invalid/` |
+| `msg`, `stack` | `withheld` |
+| The message of a trace | `120 frames`, built again from its number |
+| A log message of any other source but the game's event bus | `withheld` |
+| `events.data.kind` | A name, by the same rule |
+| `events.data.rows` of a trace | Each row, built again from its span and its numbers. A row that does not parse is dropped |
+| Any other key of `events.data`, and a field the raw layer does not name | Dropped. The job prints its name, never its value |
 
-Two results of these rules:
-
-- A stored page load has the origin class `unlisted`, because its `href` is withheld.
-- A stored recording adds nothing to `frame_time_by_span`. Those numbers travel as
-  text in a log message.
+`tests/test_store_equals_raw.py` builds the warehouse from the same recordings twice,
+once from the raw files and once from the store. Every published relation is equal,
+except `client_id` and the columns that hold an error message or a stack.
 
 ## A recording the job does not store
 
 The job goes on with the others, prints the reason, and shows a warning on the run.
-It does not confirm the recording, so the server keeps the file.
+
+```
+  last write            day 25                       day 30
+  |---------------------|----------------------------|
+  refused on each run   confirmed, not stored        the server deletes it
+```
+
+You have 25 days to correct a wrong refusal. From then on, the job confirms the file
+without a copy and says how many it let go. Without this, refused files would fill
+the server, which holds 2000 page load files at most.
 
 | Reason | Cause |
 |---|---|
@@ -115,15 +125,11 @@ It does not confirm the recording, so the server keeps the file.
 | `NO_RECORDS` | No line is a record of this page load |
 | `TOO_LARGE` | The file is over 200 MB |
 | `UNREADABLE` | DuckDB cannot read the file |
-| `NOT_SENT` | The server answered with an error, or sent fewer bytes than it announced |
+| `NOT_SENT` | The server answered with an error, or sent fewer bytes than it announced. The job never lets this one go, because it says nothing about the recording |
 
 A line that is no JSON, or that belongs to another page load, is left out and
 counted. A record of the right page load with a wrong value stays, and the contract
 quarantines it.
-
-> **Note.** Nobody deletes a refused file from the server but you. The server holds
-> 2000 page load files at most, and later page loads then share one file that this
-> job refuses. Look at the count of refused recordings from time to time.
 
 ## The daily run
 
