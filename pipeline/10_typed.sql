@@ -115,7 +115,7 @@ WITH counted AS (
         -- record arrives. Zero means the record precedes every hello, which is
         -- the orphan the quarantine names below.
         CAST(sum(CASE WHEN kind = 'hello' THEN 1 ELSE 0 END)
-            OVER (PARTITION BY session_id ORDER BY srv ROWS UNBOUNDED PRECEDING)
+            OVER (PARTITION BY session_id ORDER BY srv, record_id ROWS UNBOUNDED PRECEDING)
             AS INTEGER) AS hellos_so_far
     FROM raw
 ),
@@ -353,7 +353,7 @@ FROM clean WHERE kind = 'beat';
 
 -- pulse rides on both beat and alarm.
 CREATE OR REPLACE TABLE pulses AS
-SELECT session_id, page_load_seq, client_id, srv, kind,
+SELECT record_id, session_id, page_load_seq, client_id, srv, kind,
        pulse.state, pulse.mode, pulse."char", pulse."map",
        pulse.t, pulse.lastTs, pulse.live, pulse.held, pulse.hp, pulse.kills,
        pulse.crows, pulse.skels, pulse.soldiers, pulse.arrows, pulse.boss

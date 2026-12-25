@@ -3,6 +3,8 @@
 -- Nothing is cleaned, filtered or reshaped here. The only additions are the
 -- partition keys and record_id, a number per record. The wire gives a record no
 -- identity of its own, and the contract has to say which records it holds back.
+-- The number follows srv. Two records of one millisecond follow wall and perf,
+-- the clocks of the page that sent them, so a rebuild puts them in one order.
 --
 -- Why srv. The log carries four clocks. wall, perf and the event timestamps are
 -- all written by the page, so a stalled, throttled or clock-skewed browser
@@ -62,7 +64,7 @@ FROM (
      );
 
 COPY (
-    SELECT row_number() OVER (ORDER BY session_id, srv) AS record_id, *
+    SELECT row_number() OVER (ORDER BY session_id, srv, wall, perf) AS record_id, *
     FROM raw_landed ORDER BY session_id, srv
 )
 TO 'warehouse/raw'

@@ -268,3 +268,17 @@ def test_an_unknown_character_keeps_a_row_in_every_character_view(warehouse_of):
                        "WHERE character_key = 'paladin'").fetchall() == [(None, 1)]
     assert con.execute("SELECT shots FROM character_combat "
                        "WHERE character_key = 'paladin'").fetchall() == [(1,)]
+
+
+def test_two_beats_in_one_millisecond_keep_the_order_the_page_sent_them(warehouse_of):
+    """A throttled tab delivers beats together. Ordered on srv alone, the two can
+    swap, and the number of pulses in each run changes between builds."""
+    recording = Recording()
+    recording.beat(state="playing")
+    recording.beat(state="talents")
+    recording.beat(state="menu")
+    recording.beat(state="playing")
+    talents, menu = recording.records[2], recording.records[3]
+    talents["srv"] = menu["srv"]
+    recording.records[2:4] = [menu, talents]     # the writes finished the other way round
+    assert [pulses for _, pulses in runs(warehouse_of(recording))] == [2, 1]

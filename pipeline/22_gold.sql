@@ -243,7 +243,7 @@ WITH known AS (
       ON d.state_key = p.state
      AND srv_time(p.srv) >= d.valid_from
      AND srv_time(p.srv) <  coalesce(d.valid_to, 'infinity'::TIMESTAMPTZ)
-    WINDOW w AS (PARTITION BY p.session_id, p.page_load_seq ORDER BY p.srv)
+    WINDOW w AS (PARTITION BY p.session_id, p.page_load_seq ORDER BY p.srv, p.record_id)
 ),
 -- An unknown state in which the simulation clock runs is play, in a run and
 -- advancing. That is what is_run_state says about a known one.
@@ -262,7 +262,7 @@ placed AS (
 -- state before it did, so a new overlay does not cut one run into two.
 settled AS (
     SELECT * REPLACE (coalesce(in_run, last_value(in_run IGNORE NULLS) OVER (
-                          PARTITION BY session_id, page_load_seq ORDER BY srv
+                          PARTITION BY session_id, page_load_seq ORDER BY srv, record_id
                           ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), false) AS in_run)
     FROM placed
 ),
@@ -271,6 +271,7 @@ labelled AS (
            p.page_load_seq,
            p.client_id,
            p.srv,
+           p.record_id,
            p.state,
            p."char"                                       AS character_key,
            p.mode                                         AS mode_key,
@@ -285,14 +286,14 @@ labelled AS (
            -- same page load. The last pulse of a page load covers nothing.
            coalesce(lead(p.srv) OVER w - p.srv, 0) / 1000.0 AS held_s
     FROM settled p
-    WINDOW w AS (PARTITION BY p.session_id, p.page_load_seq ORDER BY p.srv)
+    WINDOW w AS (PARTITION BY p.session_id, p.page_load_seq ORDER BY p.srv, p.record_id)
 ),
 numbered AS (
     SELECT *,
            CAST(sum(CASE WHEN in_run AND (prev_in_run IS NULL OR NOT prev_in_run)
                          THEN 1 ELSE 0 END)
                OVER (PARTITION BY session_id, page_load_seq
-                     ORDER BY srv ROWS UNBOUNDED PRECEDING) AS INTEGER) AS run_seq
+                     ORDER BY srv, record_id ROWS UNBOUNDED PRECEDING) AS INTEGER) AS run_seq
     FROM labelled
 )
 SELECT session_id || '#' || page_load_seq || '/' || run_seq AS run_id,
