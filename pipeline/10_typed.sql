@@ -133,7 +133,7 @@ opened AS (
     FROM identified
 )
 SELECT
-    * EXCLUDE (client_first_srv, hellos_so_far),
+    * EXCLUDE (client_first_srv, hellos_so_far, wire),
     -- INTEGER, not the HUGEINT a window function returns by default. A HUGEINT
     -- lands as DOUBLE in Parquet, so every consumer downstream casts it back.
     CAST(dense_rank() OVER (PARTITION BY session_id ORDER BY client_first_srv, client_id)
@@ -272,13 +272,9 @@ WITH carried AS (
     UNION ALL
     SELECT record_id, srv, 'origin', origin_of(href) FROM clean WHERE kind = 'hello'
     UNION ALL
-    SELECT record_id, srv, 'event', message
-    FROM (
-        SELECT record_id, srv, CAST(e.source AS VARCHAR) AS source,
-               coalesce(CAST(e.message AS VARCHAR), '<null>') AS message
-        FROM (SELECT record_id, srv, unnest(events) AS e FROM clean)
-    )
-    WHERE is_game_event(source)
+    SELECT record_id, srv, 'event', coalesce(e.message, '<null>')
+    FROM (SELECT record_id, srv, unnest(events) AS e FROM clean)
+    WHERE is_game_event(e.source)
 ),
 known AS (
     SELECT DISTINCT 'kind' AS field, kind AS value FROM contract_required_fields WHERE kind <> 'all'
@@ -314,9 +310,7 @@ WITH hello AS (
     SELECT session_id, session_date, page_load_seq, client_id, has_native_client_id,
            srv AS hello_srv, wall AS hello_wall, href, origin_of(href) AS origin, ua, dpr,
            -- Optional on the wire, NULL on a recording made before they existed.
-           -- TRY_CAST, because anyone can post to the public server and one bad
-           -- value must not stop the build.
-           CAST(build AS VARCHAR) AS build, TRY_CAST(notice AS INTEGER) AS notice
+           build, notice
     FROM clean WHERE kind = 'hello'
 ),
 farewell AS (
@@ -355,20 +349,16 @@ FROM clean WHERE kind = 'beat';
 CREATE OR REPLACE TABLE pulses AS
 SELECT record_id, session_id, page_load_seq, client_id, srv, kind,
        pulse.state, pulse.mode, pulse."char", pulse."map",
-       pulse.t, pulse.lastTs, pulse.live, pulse.held, pulse.hp, pulse.kills,
+       pulse.t, CAST(pulse.lastTs AS BIGINT) AS lastTs, pulse.live, pulse.held,
+       CAST(pulse.hp AS BIGINT) AS hp, CAST(pulse.kills AS BIGINT) AS kills,
        pulse.crows, pulse.skels, pulse.soldiers, pulse.arrows, pulse.boss
 FROM clean WHERE pulse IS NOT NULL;
 
 -- The LogEvent ring, drained. Event id is unique per page load, not per file.
---
--- The casts matter on a source where no record carries an event. The JSON reader
--- then finds no element type, every field reads as JSON, and the kill windows in
--- 22_gold.sql cannot subtract one timestamp from another.
 CREATE OR REPLACE TABLE events AS
 SELECT session_id, page_load_seq, client_id, drained_srv, drained_by,
-       CAST(e.id AS BIGINT) AS id, CAST(e.level AS VARCHAR) AS level,
-       CAST(e."timestamp" AS BIGINT) AS "timestamp", CAST(e.source AS VARCHAR) AS source,
-       CAST(e.message AS VARCHAR) AS message, CAST(e.code AS VARCHAR) AS code
+       CAST(e.id AS BIGINT) AS id, e.level, CAST(e."timestamp" AS BIGINT) AS "timestamp",
+       e.source, e.message, e.code
 FROM (
     SELECT session_id, page_load_seq, client_id, srv AS drained_srv, kind AS drained_by,
            unnest(events) AS e
@@ -410,22 +400,17 @@ FROM clean WHERE kind = 'err';
 CREATE OR REPLACE TABLE spans AS
 SELECT session_id, page_load_seq, client_id, srv, 'alarm_trace' AS origin,
        CAST(NULL AS BIGINT) AS event_id,
-       s.name AS span, s.ms, s.ms_max, frames
+       s.key AS span, s.value.ms AS ms, s.value.msMax AS ms_max,
+       CAST(frames AS BIGINT) AS frames
 FROM (
     SELECT session_id, page_load_seq, client_id, srv, trace.frames AS frames,
-           unnest([
-               {'name': 'sim',      'ms': trace.spans.sim.ms,      'ms_max': trace.spans.sim.msMax},
-               {'name': 'tiles',    'ms': trace.spans.tiles.ms,    'ms_max': trace.spans.tiles.msMax},
-               {'name': 'fog',      'ms': trace.spans.fog.ms,      'ms_max': trace.spans.fog.msMax},
-               {'name': 'bodies',   'ms': trace.spans.bodies.ms,   'ms_max': trace.spans.bodies.msMax},
-               {'name': 'vignette', 'ms': trace.spans.vignette.ms, 'ms_max': trace.spans.vignette.msMax},
-               {'name': 'hud',      'ms': trace.spans.hud.ms,      'ms_max': trace.spans.hud.msMax}
-           ]) AS s
+           unnest(map_entries(trace.spans)) AS s
     FROM clean WHERE trace IS NOT NULL
 )
+WHERE isfinite(s.value.ms) AND isfinite(s.value.msMax)
 UNION ALL
 SELECT session_id, page_load_seq, client_id, srv, 'beat_trace' AS origin,
-       event_id, p.span, CAST(p.ms AS DOUBLE), CAST(p.ms_max AS DOUBLE), frames
+       event_id, p.span, TRY_CAST(p.ms AS DOUBLE), TRY_CAST(p.ms_max AS DOUBLE), frames
 FROM (
     SELECT session_id, page_load_seq, client_id, srv, event_id, frames,
            regexp_extract(
@@ -435,10 +420,10 @@ FROM (
            ) AS p
     FROM (
         SELECT session_id, page_load_seq, client_id, srv, event_id,
-               CAST(regexp_extract(message, '^(\d+) frames', 1) AS INTEGER) AS frames,
+               TRY_CAST(regexp_extract(message, '^(\d+) frames', 1) AS INTEGER) AS frames,
                unnest(from_json(row_json, '["VARCHAR"]')) AS row_text
         FROM (
-            SELECT session_id, page_load_seq, client_id, srv, e.id AS event_id,
+            SELECT session_id, page_load_seq, client_id, srv, CAST(e.id AS BIGINT) AS event_id,
                    e.message AS message, e.data['rows'] AS row_json
             FROM (
                 SELECT session_id, page_load_seq, client_id, srv, unnest(events) AS e
@@ -448,7 +433,9 @@ FROM (
         )
     )
 )
-WHERE p.span <> '';
+-- A malformed row gives an empty span or a number that does not parse.
+WHERE p.span <> '' AND isfinite(TRY_CAST(p.ms AS DOUBLE))
+  AND isfinite(TRY_CAST(p.ms_max AS DOUBLE));
 
 --------------------------------------------------------------------------------
 -- Reconciliation, so the counts are visible rather than claimed.

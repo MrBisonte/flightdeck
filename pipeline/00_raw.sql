@@ -1,6 +1,7 @@
 -- Raw layer: land the flight logs as Hive partitioned Parquet, unaltered.
 --
--- Nothing is cleaned, filtered or reshaped here. The only additions are the
+-- wire is the line as the sink wrote it, so a field nobody listed here is still
+-- on disk. The other columns are that line read under one fixed schema, plus the
 -- partition keys and record_id, a number per record. The wire gives a record no
 -- identity of its own, and the contract has to say which records it holds back.
 -- The number follows srv. Two records of one millisecond follow wall and perf,
@@ -17,7 +18,55 @@
 -- compares it with a date or prints it reads it through this one conversion.
 CREATE OR REPLACE MACRO srv_time(srv) AS to_timestamp(srv / 1000.0);
 
+-- Every field of the wire format, with its type.
+--
+-- Fixed, not inferred. The deployed sink takes a POST from anyone, and a reader
+-- that infers types lets one text in a number field change the type of the whole
+-- column, which stops every layer after this one. Here a value of the wrong type
+-- reads as NULL, in that record only. A field the source never sent reads as
+-- NULL too, so a log with no alarm still has a class column.
+--
+-- A clock is DECIMAL(15,0), which ends in the year 33658. A larger number would
+-- pass as a BIGINT and then overflow the first subtraction.
+--
+-- contracts/wire_schema.jsonl holds one full record of each kind, and
+-- tests/test_hostile_records.py asserts that every field in it is named here.
+CREATE OR REPLACE MACRO read_wire(line) AS TRY_CAST(line AS STRUCT(
+    cid VARCHAR, kind VARCHAR, srv DECIMAL(15,0), wall DECIMAL(15,0),
+    href VARCHAR, ua VARCHAR, dpr DOUBLE, build VARCHAR, notice INTEGER,
+    perf DECIMAL(15,0), raf INTEGER, vis VARCHAR, dropped INTEGER,
+    pulse STRUCT(
+        state VARCHAR, "mode" VARCHAR, "map" VARCHAR, "char" VARCHAR, t DOUBLE,
+        lastTs DECIMAL(15,0), live BOOLEAN, held INTEGER, hp INTEGER, kills INTEGER,
+        crows INTEGER, skels INTEGER, soldiers INTEGER, arrows INTEGER, boss VARCHAR),
+    events STRUCT(
+        id INTEGER, "level" VARCHAR, "timestamp" DECIMAL(15,0), "source" VARCHAR,
+        message VARCHAR, "data" MAP(VARCHAR, JSON), code VARCHAR)[],
+    class VARCHAR,
+    blockers STRUCT(
+        frozen DOUBLE, charging BOOLEAN, dashing DOUBLE, buried BOOLEAN,
+        snipeKeyHeld BOOLEAN, snipeKeyName VARCHAR, heldKeys VARCHAR[],
+        x DOUBLE, y DOUBLE, state VARCHAR, "char" VARCHAR, "map" VARCHAR),
+    -- spans is one entry per frame section. MAP, because all six have one shape.
+    trace STRUCT(
+        "level" VARCHAR, frames INTEGER,
+        spans MAP(VARCHAR, STRUCT(
+            ms DOUBLE, msMax DOUBLE, fillRect DOUBLE, drawImage DOUBLE,
+            fill DOUBLE, stroke DOUBLE, px DOUBLE))),
+    msg VARCHAR, stack VARCHAR));
+
 CREATE OR REPLACE VIEW raw_landed AS
+WITH lines AS (
+    -- ignore_errors keeps a line that is not JSON as a NULL. A machine that stops
+    -- in the middle of a write leaves one. It has no srv, so quarantine names it.
+    SELECT filename, json AS line
+    FROM read_ndjson_objects(getvariable('raw_glob'), filename = true,
+                             ignore_errors = true, maximum_object_size = 20000000)
+),
+parsed AS (
+    SELECT filename, CAST(line AS VARCHAR) AS wire, unnest(read_wire(line))
+    FROM lines
+)
 SELECT
     -- Session identity is the time in the file name. The sink has written two
     -- kinds of name: session-<ISO>.jsonl holds every page load of one server
@@ -26,42 +75,10 @@ SELECT
     regexp_extract(filename,
                    'session-([0-9TZ:.-]+)(?:_[0-9A-Za-z-]{8,64})?\.jsonl$', 1) AS session_id,
     CAST(srv_time(srv) AS DATE)                                  AS session_date,
-    -- cid is text, always, whatever it looks like.
-    --
-    -- crypto.randomUUID gives a value the JSON reader infers as UUID. The
-    -- recorder's fallback id, used where the context is not secure, is a plain
-    -- string. Without this cast the two produce Parquet partitions with
-    -- different types for the same column, and a read across them fails.
-    CAST(cid AS VARCHAR)                                         AS cid,
-    * EXCLUDE (filename, cid)
-FROM (
-        SELECT * FROM read_json(
-            getvariable('raw_glob'),
-            format = 'newline_delimited',
-            union_by_name = true,
-            filename = true,
-            maximum_object_size = 20000000
-        )
-        -- A stable schema, whatever the source happened to contain.
-        --
-        -- Two problems, one fix. A log with no alarm and no error carries no
-        -- class, blockers, trace, msg or stack column at all, and the typed
-        -- layer would fail to bind against a perfectly healthy session. And a
-        -- log recorded before the recorder minted a per page client id has no
-        -- cid column.
-        --
-        -- contracts/wire_schema.jsonl holds one fully populated record of every
-        -- kind. Reading zero rows from it and unioning by name materializes
-        -- every documented column, typed, whether or not this particular source
-        -- exercised it. Columns the source does carry are untouched, and a
-        -- field the schema does not know about is still admitted, because
-        -- union_by_name adds it rather than dropping it.
-        UNION ALL BY NAME
-        SELECT *, NULL::VARCHAR AS filename
-        FROM read_json('contracts/wire_schema.jsonl',
-                       format = 'newline_delimited', union_by_name = true)
-        WHERE false
-     );
+    * EXCLUDE (filename)
+      REPLACE (CAST(srv AS BIGINT) AS srv, CAST(wall AS BIGINT) AS wall,
+               CAST(perf AS BIGINT) AS perf)
+FROM parsed;
 
 COPY (
     SELECT row_number() OVER (ORDER BY session_id, srv, wall, perf) AS record_id, *
