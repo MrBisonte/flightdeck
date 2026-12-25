@@ -1,0 +1,14 @@
+---
+/** One value of a query inside a sentence. test/site.test.ts checks it against the query. */
+import type { NumberFormat } from "../lib/format.ts";
+import { cell, text, type Query } from "../lib/queries.ts";
+
+interface Props extends NumberFormat {
+  from: Query;
+  column: string;
+  /** The row of the result. The first row is 0. */
+  row?: number;
+}
+const { from, column, row = 0, digits, unit } = Astro.props;
+---
+<data value={String(cell(from, column, row))} data-query={from.id} data-column={column} data-row={row}>{text(from, column, { digits, unit }, row)}</data>

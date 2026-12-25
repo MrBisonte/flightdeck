@@ -1,0 +1,44 @@
+---
+/** A chart drawn at build time, with a legend, its numbers as a table and its SQL. */
+import { drawChart, type Draw } from "../lib/chart.ts";
+import type { Query } from "../lib/queries.ts";
+import DataTable from "./DataTable.astro";
+import Sql from "./Sql.astro";
+
+interface Props {
+  query: Query;
+  /** The heading of the chart. */
+  title: string;
+  /** What a reader sees in the chart, in one sentence, for a screen reader. */
+  alt: string;
+  /** Returns the options of `Plot.plot`. */
+  draw: Draw;
+  /** The colours of the marks. `color` is a token, for example `--crow`. */
+  legend?: { label: string; color: `--${string}` }[];
+}
+const { query, title, alt, draw, legend = [] } = Astro.props;
+---
+<figure class="chart">
+  <figcaption>{title}</figcaption>
+  {legend.length > 0 && <ul>{legend.map((l) => <li><i style={`background:var(${l.color})`} />{l.label}</li>)}</ul>}
+  <div class="drawing wide" set:html={drawChart("wide", draw, alt)} />
+  <div class="drawing narrow" set:html={drawChart("narrow", draw, alt)} />
+  <details>
+    <summary>Show the numbers</summary>
+    <DataTable query={query} caption={title} />
+  </details>
+  <Sql query={query} />
+</figure>
+<style>
+  .chart { container-type: inline-size; min-width: 0; margin-top: 20px; }
+  figcaption { font: 700 20px/1.25 var(--term); }
+  ul { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 8px; font-size: 16px; }
+  i { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -1px; }
+  .drawing { margin-top: 12px; }
+  .drawing :global(svg) { width: 100%; height: auto; font: 14px var(--read); overflow: visible; }
+  .wide { max-width: 1000px; }
+  .narrow { max-width: 480px; }
+  /* Under 720 pixels the text of the wide drawing is too small to read. */
+  @container (width >= 720px) { .narrow { display: none; } }
+  @container (width < 720px) { .wide { display: none; } }
+</style>

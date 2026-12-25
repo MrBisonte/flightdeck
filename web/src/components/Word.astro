@@ -1,0 +1,23 @@
+---
+/** A word in the lettering of the game's title screen. Decoration: write the same word for a screen reader beside it. */
+import { letter } from "../lib/lettering.ts";
+
+interface Props {
+  word: string;
+  /** `lit` is the green of the title. `spent` is grey, for a value that no longer counts. */
+  tone?: "lit" | "spent";
+}
+const { word, tone = "lit" } = Astro.props;
+const { width, blocks, outline } = letter(word);
+---
+<svg class={tone} viewBox={`0 0 ${width} 120`} width={width} height="120" aria-hidden="true">
+  <path class="blocks" d={blocks} />
+  <path class="outline" d={outline} />
+</svg>
+<style>
+  svg { max-width: 100%; height: auto; }
+  .blocks { fill: var(--ink); }
+  .outline { fill: none; stroke: var(--edge); stroke-width: 1.6; }
+  .lit { --ink: var(--phosphor); --edge: #1f9e0c; filter: drop-shadow(0 0 7px rgb(57 255 20 / .4)); }
+  .spent { --ink: #8f93a0; --edge: #5b5f6b; }
+</style>

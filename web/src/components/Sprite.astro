@@ -1,0 +1,20 @@
+---
+/** One drawing of the game, for example `<Sprite name="wizard" scale={2} />`. Decoration, so a screen reader skips it. */
+import raw from "../assets/sprites.svg?raw";
+import sheet from "../assets/sprites.svg?url";
+
+interface Props {
+  /** The id of a symbol in src/assets/sprites.svg. */
+  name: string;
+  /** Screen pixels per drawing pixel. Use a whole number. */
+  scale?: number;
+}
+const { name, scale = 1 } = Astro.props;
+const size = new RegExp(`<symbol id="${name}" viewBox="0 0 (\\d+) (\\d+)"`).exec(raw);
+if (!size) {
+  const names = [...raw.matchAll(/<symbol id="(\w+)"/g)].map((m) => m[1]);
+  throw new Error(`There is no sprite "${name}".\nFix: use one of ${names.join(", ")}.`);
+}
+---
+<svg width={Number(size[1]) * scale} height={Number(size[2]) * scale} shape-rendering="crispEdges" aria-hidden="true"><use href={`${sheet}#${name}`} /></svg>
+<style>svg { flex: none; }</style>

@@ -1,0 +1,23 @@
+---
+/** One large value with its label. The slot is a note under it. */
+import type { NumberFormat } from "../lib/format.ts";
+import type { Query } from "../lib/queries.ts";
+import Num from "./Num.astro";
+
+interface Props extends NumberFormat {
+  from: Query;
+  column: string;
+  row?: number;
+  label: string;
+}
+const { label, ...value } = Astro.props;
+---
+<div class="stat">
+  <p class="value"><Num {...value} /></p>
+  <p>{label}</p>
+  {Astro.slots.has("default") && <p class="note"><slot /></p>}
+</div>
+<style>
+  .value { font: 700 clamp(30px, 4vw, 42px)/1.1 var(--term); color: var(--phosphor); }
+  .note { color: var(--bone-dim); font-size: 16px; }
+</style>

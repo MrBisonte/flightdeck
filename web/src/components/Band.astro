@@ -1,0 +1,30 @@
+---
+/** One section of a page on the ground of a game level. The tile strip is the wall between two levels. */
+interface Props {
+  /** `plain` has no tile strip. Trust and Tuning use it. */
+  ground: "plain" | "castle" | "lair" | "bastion";
+  /** The address of the section, for example `runs` for `#runs`. */
+  id: string;
+  /** The heading. Use the slot named `title` for a heading with a number in it. */
+  title?: string;
+}
+const { ground, id, title } = Astro.props;
+---
+<section class={ground} id={id} aria-labelledby={`${id}-title`}>
+  <div class="wrap">
+    <h2 id={`${id}-title`}><slot name="title">{title}</slot></h2>
+    <slot />
+  </div>
+</section>
+<style>
+  section { position: relative; padding: 96px 0 72px; }
+  section::before { content: ""; position: absolute; inset: 0 0 auto; height: 64px; image-rendering: pixelated; background: 50% 0 / 1280px 64px repeat-x; }
+  .plain { padding: 40px 0; background: var(--title); }
+  .plain::before { content: none; }
+  .castle { background: var(--castle); }
+  .castle::before { background-image: url("../assets/tiles/castle.png"); }
+  .lair { background: var(--lair); }
+  .lair::before { background-image: url("../assets/tiles/maze.png"); }
+  .bastion { background: var(--bastion); }
+  .bastion::before { background-image: url("../assets/tiles/bastion.png"); }
+</style>
