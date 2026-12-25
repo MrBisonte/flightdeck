@@ -25,6 +25,7 @@ HOSTILE = {
     "a huge negative number": -9_000_000_000_000_000_000,
     "a float past double": 10 ** 400,
     "a fraction": 1.5,
+    "a huge fraction": 1e308,
     "null": None,
     "an object": {"a": 1},
     "a list": [1, None, "x"],

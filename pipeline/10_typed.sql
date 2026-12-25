@@ -430,6 +430,10 @@ SELECT session_id, page_load_seq, client_id, srv, wall, msg, stack,
        regexp_extract(stack, '([A-Za-z0-9_.-]+\.(?:ts|js):\d+:\d+)', 1)       AS top_location
 FROM clean WHERE kind = 'err';
 
+-- A section of a frame takes milliseconds. A day is no frame time, and one such value
+-- would move every average and break the exporters. The record keeps it.
+CREATE OR REPLACE MACRO is_frame_ms(ms) AS coalesce(ms BETWEEN 0 AND 86400000, false);
+
 --------------------------------------------------------------------------------
 -- Frame spans, from two places.
 --
@@ -453,7 +457,7 @@ FROM (
            unnest(map_entries(trace.spans)) AS s
     FROM clean WHERE trace IS NOT NULL
 )
-WHERE isfinite(s.value.ms) AND isfinite(s.value.msMax)
+WHERE is_frame_ms(s.value.ms) AND is_frame_ms(s.value.msMax)
 UNION ALL
 SELECT session_id, page_load_seq, client_id, srv, 'beat_trace' AS origin,
        event_id, wire_name(p.span), TRY_CAST(p.ms AS DOUBLE), TRY_CAST(p.ms_max AS DOUBLE), frames
@@ -476,8 +480,8 @@ FROM (
     )
 )
 -- A malformed row gives an empty span or a number that does not parse.
-WHERE p.span <> '' AND isfinite(TRY_CAST(p.ms AS DOUBLE))
-  AND isfinite(TRY_CAST(p.ms_max AS DOUBLE));
+WHERE p.span <> '' AND is_frame_ms(TRY_CAST(p.ms AS DOUBLE))
+  AND is_frame_ms(TRY_CAST(p.ms_max AS DOUBLE));
 
 --------------------------------------------------------------------------------
 -- Reconciliation, so the counts are visible rather than claimed.

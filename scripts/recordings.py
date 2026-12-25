@@ -2,7 +2,8 @@
 """The recordings that players publish: copy them, read them, delete them.
 
     recordings.py fetch                    copy each closed recording into the store
-    recordings.py delete CODE              remove the recording with this code, for good
+    recordings.py delete CODE              remove the recording with this code, for good.
+                                           A page_load of the store works too
     recordings.py pull DIR                 copy the public store into a folder
     recordings.py import DIR --ids FILE    add page loads of local files, by id
 
@@ -40,13 +41,19 @@ from recording_store import (DELETED, LAST_FETCH, MONTH_FILE, FolderStore, Relea
 
 SERVER_URL = "https://crow-archer.fly.dev"
 REPOSITORY = "MrBisonte/flightdeck"
+FIXTURES = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "raw"
 
 #: A record a second for a whole day is 70 MB, at the 820 bytes a fixture record has.
 MAX_BYTES = 200_000_000
 
-#: How long a refused recording waits for somebody to look at the reason. The server
-#: deletes a confirmed file 30 days after its last write, so this comes before that.
-LET_GO_AFTER_MS = 25 * 24 * 60 * 60 * 1000
+DAY_S = 24 * 60 * 60
+
+#: How long a refused recording waits for somebody to look at the reason. Only days on
+#: which the job ran count, because each of those runs warns about the recording.
+LET_GO_AFTER_S = 25 * DAY_S
+
+#: Two daily runs may fail before the count starts again.
+LONGEST_BREAK_S = 3 * DAY_S
 
 #: How many refused recordings the log names.
 MAX_NAMED = 20
@@ -88,6 +95,16 @@ class Library:
     def months(self) -> list[str]:
         return [match[1] for name in self._store.names() if (match := MONTH_FILE.fullmatch(name))]
 
+    def code_tag_of(self, page_load: str) -> str | None:
+        """The tag of the code that a stored recording has."""
+        for month in self.months():
+            self._load(month)
+            found = self._con.execute("SELECT any_value(code_tag) FROM stored WHERE page_load = ?",
+                                      [page_load]).fetchone()[0]
+            if found:
+                return found
+        return None
+
     def remove_deleted(self) -> tuple[int, int]:
         """Take the rows of every deleted code out of the store. Returns page loads, rows."""
         if not self._con.execute("SELECT count(*) FROM deleted").fetchone()[0]:
@@ -116,11 +133,22 @@ class Library:
                           "AND code_tag NOT IN (SELECT code_tag FROM deleted)", [month])
         self._save(month)
 
-    def record_success(self, now: float, copied: int, refused: int) -> None:
+    def running_since(self, now: float) -> float:
+        """Since when the job has succeeded with no long break. now, on a first run."""
+        local = self._work / LAST_FETCH
+        if not self._store.read(LAST_FETCH, local):
+            return now
+        since, last = self._con.execute(
+            "SELECT epoch(running_since), epoch(last_success_at) FROM read_parquet(?)",
+            [local.as_posix()]).fetchone()
+        return since if now - last <= LONGEST_BREAK_S else now
+
+    def record_success(self, now: float, copied: int, refused: int, since: float) -> None:
         self._store.read(LAST_FETCH, self._work / LAST_FETCH)
         self._write(LAST_FETCH, "SELECT to_timestamp(?) AS last_success_at, "
                     "CAST(? AS INTEGER) AS recordings_copied, "
-                    "CAST(? AS INTEGER) AS recordings_refused", [now, copied, refused])
+                    "CAST(? AS INTEGER) AS recordings_refused, "
+                    "to_timestamp(?) AS running_since", [now, copied, refused, since])
 
     def _load(self, month: str) -> None:
         self._table(month_file(month), "stored", "session_id VARCHAR, page_load VARCHAR, "
@@ -152,7 +180,7 @@ class FetchReport:
     changed: int = 0
     lines_left_out: int = 0
     refused: list[tuple[str, Refusal]] = dataclasses.field(default_factory=list)
-    #: Refused for 25 days, and now confirmed without a copy.
+    #: Refused on 25 days of runs, and now confirmed without a copy.
     let_go: list[tuple[str, Refusal]] = dataclasses.field(default_factory=list)
     unread_fields: set[str] = dataclasses.field(default_factory=set)
     #: A connection or a confirmation that failed. The run is no success then.
@@ -171,11 +199,12 @@ class Copy:
 
 class Fetch:
     """One run. A recording is confirmed after the store holds it, never before. One
-    that the store must not hold is confirmed for a deleted code, or after 25 days."""
+    that the store must not hold is confirmed for a deleted code, or after 25 days of
+    runs that refused it."""
 
     def __init__(self, server: RecordingServer, key: CodeKey, con, books: Library,
                  work: pathlib.Path, now: float) -> None:
-        self._now = now
+        self._now, self.running_since = now, books.running_since(now)
         self._server, self._key, self._books, self._work = server, key, books, work
         self._rows = SafeRows(con, key)
         self.report = FetchReport()
@@ -205,9 +234,9 @@ class Fetch:
         try:
             return self._copy(recording, max_bytes)
         except Refused as refused:
-            waited = self._now * 1000 - recording.last_write
+            waited = self._now - max(recording.last_write / 1000, self.running_since)
             # A failed download says nothing about the recording itself.
-            if waited < LET_GO_AFTER_MS or refused.reason is Refusal.NOT_SENT:
+            if waited < LET_GO_AFTER_S or refused.reason is Refusal.NOT_SENT:
                 raise
             return Copy(recording, self._server.sha256(recording), refusal=refused.reason)
 
@@ -252,9 +281,10 @@ def fetch(store: Store, server: RecordingServer, key: CodeKey, now: Callable[[],
           max_bytes: int = MAX_BYTES) -> FetchReport:
     """Copy what is new. Raises, and confirms nothing more, when the store fails."""
     with library(store) as (con, books, work):
-        report = Fetch(server, key, con, books, work, now()).run(max_bytes)
+        job = Fetch(server, key, con, books, work, now())
+        report = job.run(max_bytes)
         if not report.failures:
-            books.record_success(now(), report.stored, len(report.refused))
+            books.record_success(now(), report.stored, len(report.refused), job.running_since)
     return report
 
 
@@ -291,19 +321,35 @@ def named(recordings: list[tuple[str, Refusal]]) -> Iterable[str]:
 # --------------------------------------------------------------------------
 # delete, import, pull
 # --------------------------------------------------------------------------
-def delete(store: Store, key: CodeKey, code: str, now: Callable[[], float]) -> tuple[int, int]:
+def delete(store: Store, key: CodeKey, wanted: str, now: Callable[[], float]) -> tuple[int, int]:
     """Remove every page load with this code. Returns page loads and rows.
+
+    wanted is the code a player sends, or the public page_load of one recording. The
+    second is for a recording that has to go and that nobody sends a code for.
 
     The code is blocked first and also when nothing matches, because a recording
     can still wait on the server. Two page loads with one code both go: the
     player asked for the code, and 8 random characters do not repeat by chance.
     """
-    if not re.fullmatch(rf"[0-9A-Za-z-]{{{CODE_LENGTH}}}", code):
+    public_id = re.fullmatch(r"[0-9a-f]{32}", wanted)
+    if not public_id and not re.fullmatch(rf"[0-9A-Za-z-]{{{CODE_LENGTH}}}", wanted):
         raise RecordingError(f"A recording code has {CODE_LENGTH} letters, digits or hyphens.",
-                             "Copy it from the notice in the game.")
+                             "Copy it from the notice in the game, or give the page_load of "
+                             "the store, 32 hex digits.")
     with library(store) as (_, books, _):
-        books.block(key.tag(code), now())
+        code_tag = books.code_tag_of(wanted) if public_id else key.tag(wanted)
+        if code_tag is None:
+            raise RecordingError("The store has no recording with this id. Nothing is blocked.",
+                                 "Check the 32 digits, or use the 8 character code.")
+        books.block(code_tag, now())
         return books.remove_deleted()
+
+
+def fixture_cids(con: duckdb.DuckDBPyConnection) -> set[str]:
+    """The page loads that the pipeline reads from the fixtures."""
+    return {cid for cid, in con.execute(
+        "SELECT DISTINCT json ->> '$.cid' FROM read_ndjson_objects(?)",
+        [f"{FIXTURES.as_posix()}/*.jsonl"]).fetchall() if cid}
 
 
 def import_folder(store: Store, key: CodeKey, folder: pathlib.Path,
@@ -315,6 +361,10 @@ def import_folder(store: Store, key: CodeKey, folder: pathlib.Path,
     found: set[str] = set()
     page_loads = rows = 0
     with library(store) as (con, books, _):
+        if cids & fixture_cids(con):
+            raise RecordingError("One of the ids is in fixtures/raw. Nothing is stored.",
+                                 "Take it out of the list. The pipeline reads the fixtures and "
+                                 "the store, so it would count that page load twice.")
         safe, months = SafeRows(con, key), set()
         for path in sorted(folder.glob("session-*.jsonl")):
             session_id = session_of(path.name)
