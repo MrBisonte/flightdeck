@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.astro/
+# Copied from ../warehouse/curated by astro.config.ts.
+public/data/
