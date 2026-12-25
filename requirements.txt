@@ -1,5 +1,7 @@
 # Runtime
-duckdb>=1.0
+# The same version as the CLI in .github/workflows/ci.yml. tests/test_toolchain.py
+# compares them.
+duckdb==2.0.1
 PyYAML>=6.0
 
 # Tests
