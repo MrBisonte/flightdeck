@@ -85,3 +85,10 @@ COPY (SELECT * FROM kill_streaks)            TO 'warehouse/curated/kill_streaks.
 COPY (SELECT * FROM kill_reconciliation)     TO 'warehouse/curated/kill_reconciliation.parquet'     (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM run_funnel)              TO 'warehouse/curated/run_funnel.parquet'              (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM character_combat)        TO 'warehouse/curated/character_combat.parquet'        (FORMAT PARQUET, COMPRESSION ZSTD);
+
+-- What the pages of the new site read, one row per number they print. Each is a
+-- plain SELECT away from the page: the shares, the ranks and the totals are
+-- columns and rows here.
+COPY (SELECT * FROM refused_by_reason)       TO 'warehouse/curated/refused_by_reason.parquet'             (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM kill_group_summary)      TO 'warehouse/curated/kill_group_summary.parquet'            (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM kill_group_sizes)        TO 'warehouse/curated/kill_group_sizes.parquet'              (FORMAT PARQUET, COMPRESSION ZSTD);

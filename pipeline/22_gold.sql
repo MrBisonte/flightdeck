@@ -217,6 +217,44 @@ FROM rolled
 ORDER BY is_total, dimension;
 
 --------------------------------------------------------------------------------
+-- page_load_build. Which game version each page load ran, one row per page load.
+--
+-- The recorder names its build in the hello. A recording made before that field
+-- existed has none, and it says so in words, because a NULL on a chart reads as a
+-- fault in the chart. A page load whose hello never arrived is a third case.
+--
+-- One row per page load, whatever was posted. sessions holds one row per hello,
+-- and a sender can post two, so a count over sessions would double.
+--
+-- build_seq is the order the versions first arrived in. A version has no other
+-- order: the part after the + is a commit.
+--------------------------------------------------------------------------------
+CREATE OR REPLACE TABLE page_load_build AS
+WITH opened AS (
+    SELECT session_id, page_load_seq, min(srv) AS first_srv, max(srv) AS last_srv
+    FROM clean GROUP BY session_id, page_load_seq
+),
+said_hello AS (
+    SELECT session_id, page_load_seq,
+           coalesce(arg_min(build, hello_srv), 'before versions') AS build
+    FROM sessions GROUP BY session_id, page_load_seq
+),
+named AS (
+    SELECT o.session_id, o.page_load_seq, o.first_srv, o.last_srv,
+           coalesce(h.build, 'no hello record') AS build
+    FROM opened o
+    LEFT JOIN said_hello h USING (session_id, page_load_seq)
+),
+dated AS (
+    SELECT *, min(first_srv) OVER (PARTITION BY build) AS build_first_srv
+    FROM named
+)
+SELECT session_id, page_load_seq, build,
+       CAST(dense_rank() OVER (ORDER BY build_first_srv, build) AS INTEGER) AS build_seq,
+       first_srv, last_srv
+FROM dated;
+
+--------------------------------------------------------------------------------
 -- Run segmentation. One home for the window logic, because both facts need it.
 --
 -- run_seq counts run starts within a page load. A run starts on the first
@@ -325,8 +363,8 @@ WINDOW opening AS (PARTITION BY session_id, page_load_seq, run_seq ORDER BY srv,
 --
 -- This sits above fact_run rather than with the other event views below,
 -- because fact_run counts kill events and cannot read a relation defined after
--- it. One bridge, one home: run_kill_events and character_combat both read it
--- rather than each repeating the join.
+-- it. One bridge, one home: every relation that places an event in a run reads it
+-- rather than repeating the join.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE MACRO page_clock_tolerance_ms() AS 1500;
 
@@ -342,7 +380,8 @@ WITH runs AS (
     FROM run_pulse
     GROUP BY run_id, session_id, page_load_seq
 )
-SELECT r.run_id, r.character_key, e.message, e."timestamp" AS ts
+SELECT r.run_id, r.character_key, e.message, e."timestamp" AS ts, e.arrived_ts,
+       e.session_id, e.page_load_seq, e.drained_srv, e.id AS event_id
 FROM events e
 JOIN runs r ON e.session_id = r.session_id
            AND e.page_load_seq = r.page_load_seq
@@ -354,15 +393,18 @@ QUALIFY row_number() OVER (PARTITION BY e.rowid
 
 -- The kill events alone. Every event-grain view below stands on this. The game
 -- sends one event type per kind of victim, and this is where the three meet.
+--
+-- ts is the page clock, for the gap between two kills. arrived_ts is the server
+-- clock, for the place of a kill in its run. The two never share an axis.
 CREATE OR REPLACE VIEW run_kill_events AS
 WITH named AS (
-    SELECT run_id, character_key, message, ts,
+    SELECT run_id, character_key, message, ts, arrived_ts,
            CASE message WHEN 'CROW_KILLED'     THEN 'crow'
                         WHEN 'SKELETON_KILLED' THEN 'skeleton'
                         WHEN 'SOLDIER_KILLED'  THEN 'soldier' END AS victim
     FROM run_events
 )
-SELECT run_id, character_key, message, victim, ts
+SELECT run_id, character_key, message, victim, ts, arrived_ts
 FROM named WHERE victim IS NOT NULL;
 
 --------------------------------------------------------------------------------
@@ -490,7 +532,7 @@ bounds AS (
 -- fight, so a fight that had started at that moment comes before one that had
 -- not. The nearest of those wins, and the earlier one on a tie.
 deaths AS (
-    SELECT b.run_id, b.encounter_seq
+    SELECT b.run_id, b.encounter_seq, e.arrived_ts
     FROM events e
     JOIN bounds b ON b.session_id = e.session_id
                  AND b.page_load_seq = e.page_load_seq
@@ -503,30 +545,42 @@ deaths AS (
                  ms_outside(e.arrived_ts, b.started_srv, b.ended_srv),
                  b.started_srv) = 1
 ),
+fell AS (
+    SELECT run_id, encounter_seq, min(arrived_ts) AS defeated_srv
+    FROM deaths GROUP BY run_id, encounter_seq
+),
 followed AS (
     SELECT b.*,
-           EXISTS (SELECT 1 FROM deaths d
-                   WHERE d.run_id = b.run_id AND d.encounter_seq = b.encounter_seq) AS defeated,
+           f.defeated_srv,
+           f.run_id IS NOT NULL AS defeated,
            (SELECT arg_min(p.state, p.srv)
             FROM pulses p
             WHERE p.session_id = b.session_id
               AND p.page_load_seq = b.page_load_seq
               AND p.srv > b.ended_srv) AS next_state
     FROM bounds b
+    LEFT JOIN fell f USING (run_id, encounter_seq)
 )
-SELECT run_id || '/b' || encounter_seq AS encounter_id,
-       run_id, session_id, page_load_seq, boss_key, character_key,
-       started_srv, ended_srv, duration_s, sim_active_s,
+SELECT w.run_id || '/b' || w.encounter_seq AS encounter_id,
+       w.run_id, w.session_id, w.page_load_seq, w.boss_key, w.character_key,
+       w.started_srv, w.ended_srv, w.duration_s, w.sim_active_s,
        -- From the HUD counter on the pulses, so crows only.
-       kills_during, hp_min,
-       coalesce(next_state, 'no further state') AS next_state,
-       defeated,
+       w.kills_during, w.hp_min,
+       coalesce(w.next_state, 'no further state') AS next_state,
+       w.defeated,
        CASE
-           WHEN defeated                THEN 'defeated'
-           WHEN next_state = 'gameover' THEN 'died'
+           WHEN w.defeated                THEN 'defeated'
+           WHEN w.next_state = 'gameover' THEN 'died'
            ELSE 'unresolved'
-       END AS outcome
-FROM followed;
+       END AS outcome,
+       -- The moment the boss fell, on the server clock. NULL when he did not.
+       w.defeated_srv,
+       -- The same counter over the whole run, and the part of it this fight holds.
+       -- A castle fight kills skeletons, so its share reads 0 and that is right.
+       r.kills AS run_kills,
+       round(100.0 * w.kills_during / nullif(r.kills, 0), 1) AS run_kills_pct
+FROM followed w
+JOIN fact_run r USING (run_id);
 
 --------------------------------------------------------------------------------
 -- Metric views. The site reads these, and every number it shows comes from
@@ -546,7 +600,20 @@ SELECT count(*)                              AS runs,
        max(duration_s)                       AS max_run_wall_s,
        min(kills)                            AS min_kills,
        max(kills)                            AS max_kills,
-       round(avg(kills), 1)                  AS avg_kills
+       round(avg(kills), 1)                  AS avg_kills,
+       -- The totals the pages once added up themselves. kill_events is every kind.
+       round(coalesce(sum(sim_active_s), 0) / 60, 1)                            AS minutes_played,
+       CAST(coalesce(sum(kill_events), 0) AS INTEGER)                           AS kill_events,
+       CAST(count(*) FILTER (WHERE outcome = 'died') AS INTEGER)                AS deaths,
+       (SELECT CAST(count(*) AS INTEGER) FROM fact_boss_encounter)              AS boss_encounters,
+       (SELECT CAST(count(*) FILTER (WHERE outcome = 'defeated') AS INTEGER)
+          FROM fact_boss_encounter)                                             AS boss_defeated,
+       (SELECT CAST(count(*) FILTER (WHERE outcome = 'died') AS INTEGER)
+          FROM fact_boss_encounter)                                             AS boss_died,
+       (SELECT CAST(count(*) FILTER (WHERE outcome = 'unresolved') AS INTEGER)
+          FROM fact_boss_encounter)                                             AS boss_unresolved,
+       -- The runs in which the HUD counter and the crow events say the same.
+       CAST(count(*) FILTER (WHERE kills = crow_kills) AS INTEGER)              AS runs_counter_agrees
 FROM fact_run;
 
 -- FULL, so a character nobody played keeps a row and so does one the reference
@@ -606,6 +673,11 @@ ORDER BY runs DESC, outcome;
 --
 -- t_first_kill_s, t_50_kills_s and max_kills_one_beat read the HUD counter on
 -- the pulses, so they time crows only.
+--
+-- The three other ranks give each run its own number, the earlier run first on a
+-- tie, so rank 1 is one run and a page can print it. A run that never reached 50
+-- crows has no rank_by_50_kills. A run of a few seconds can lead
+-- rank_by_kills_per_min, so show sim_active_s beside it.
 CREATE OR REPLACE VIEW run_scorecard AS
 WITH timed AS (
     SELECT run_id, srv, state, kills, hp,
@@ -641,9 +713,24 @@ SELECT CAST(rank() OVER (ORDER BY f.kill_events DESC, f.sim_active_s) AS INTEGER
        m.t_50_kills_s,
        m.t_boss_s,
        m.max_kills_one_beat,
-       m.hp_lost
+       m.hp_lost,
+       f.mode_key,
+       f.last_map,
+       b.build,
+       f.started_srv,
+       CASE WHEN m.t_50_kills_s IS NOT NULL
+            THEN CAST(row_number() OVER (ORDER BY m.t_50_kills_s NULLS LAST,
+                                                  f.started_srv, f.run_id) AS INTEGER)
+       END AS rank_by_50_kills,
+       CASE WHEN f.sim_active_s > 0
+            THEN CAST(row_number() OVER (ORDER BY f.kill_events / nullif(f.sim_active_s, 0) DESC NULLS LAST,
+                                                  f.started_srv, f.run_id) AS INTEGER)
+       END AS rank_by_kills_per_min,
+       CAST(row_number() OVER (ORDER BY f.duration_s DESC, f.started_srv, f.run_id) AS INTEGER)
+           AS rank_by_duration
 FROM fact_run f
-JOIN marks m USING (run_id);
+JOIN marks m USING (run_id)
+JOIN page_load_build b USING (session_id, page_load_seq);
 
 -- A burst is kills that land within 50 ms of each other: one hit, several
 -- kills. A streak is kills chained within 1 s. Both are the same window over
@@ -675,6 +762,68 @@ GROUP BY run_id, character_key, group_id;
 CREATE OR REPLACE VIEW kill_bursts  AS SELECT * FROM kill_groups(50);
 CREATE OR REPLACE VIEW kill_streaks AS SELECT * FROM kill_groups(1000);
 
+-- Both kinds of group in one stream, for the two totals below.
+CREATE OR REPLACE VIEW kill_groups_by_kind AS
+SELECT 'burst' AS group_kind, run_id, coalesce(character_key, 'not recorded') AS character_key,
+       kills, span_ms, started_ts
+FROM kill_bursts
+UNION ALL
+SELECT 'streak', run_id, coalesce(character_key, 'not recorded'), kills, span_ms, started_ts
+FROM kill_streaks;
+
+-- One row per kind of group and hero, plus `every hero`. multi means two kills or
+-- more. biggest_by is the hero of the biggest group, and the tightest one wins a
+-- tie, then the earliest.
+CREATE OR REPLACE VIEW kill_group_summary AS
+WITH kinds AS (
+    SELECT * FROM (VALUES ('burst', 50), ('streak', 1000)) AS k (group_kind, gap_ms)
+),
+counted AS (
+    SELECT group_kind,
+           CASE WHEN grouping(character_key) = 1 THEN 'every hero' ELSE character_key END
+                                                               AS character_key,
+           count(*)                                            AS groups,
+           count(*) FILTER (WHERE kills >= 2)                  AS multi_groups,
+           sum(kills)                                          AS kills,
+           sum(kills) FILTER (WHERE kills >= 2)                AS multi_kills,
+           arg_max(struct_pack(kills := kills, span_ms := span_ms, hero := character_key),
+                   struct_pack(a := kills, b := -span_ms, c := -started_ts)) AS biggest
+    FROM kill_groups_by_kind
+    GROUP BY GROUPING SETS ((group_kind, character_key), (group_kind))
+),
+wanted AS (
+    SELECT group_kind, character_key FROM counted
+    UNION
+    SELECT group_kind, 'every hero' FROM kinds
+)
+SELECT w.group_kind,
+       w.character_key,
+       k.gap_ms,
+       CAST(coalesce(c.groups, 0) AS INTEGER)               AS groups,
+       CAST(coalesce(c.multi_groups, 0) AS INTEGER)         AS multi_groups,
+       CAST(coalesce(c.kills, 0) AS INTEGER)                AS kills,
+       CAST(coalesce(c.multi_kills, 0) AS INTEGER)          AS multi_kills,
+       round(100.0 * coalesce(c.multi_kills, 0) / c.kills, 1) AS multi_kills_pct,
+       round(c.kills / c.groups, 2)                         AS avg_kills,
+       c.biggest.kills                                      AS biggest,
+       CAST(c.biggest.span_ms AS INTEGER)                   AS biggest_span_ms,
+       c.biggest.hero                                       AS biggest_by
+FROM wanted w
+JOIN kinds k USING (group_kind)
+LEFT JOIN counted c USING (group_kind, character_key)
+ORDER BY w.group_kind, w.character_key;
+
+-- How many kills came in groups of one, two, three and so on.
+CREATE OR REPLACE VIEW kill_group_sizes AS
+SELECT group_kind,
+       kills                        AS kills_in_group,
+       CAST(count(*) AS INTEGER)    AS groups,
+       CAST(sum(kills) AS INTEGER)  AS kills,
+       round(100.0 * sum(kills) / sum(sum(kills)) OVER (PARTITION BY group_kind), 1) AS kills_pct
+FROM kill_groups_by_kind
+GROUP BY group_kind, kills_in_group
+ORDER BY group_kind, kills_in_group;
+
 -- Two claims about the same fact, the crows killed in a run. The HUD counter
 -- rides on every pulse, the CROW_KILLED events ride on the event ring. Where they
 -- disagree, this says so and by how much. Skeletons and soldiers are left out,
@@ -694,13 +843,29 @@ FROM fact_run;
 -- How far each run got, as a funnel over states the reference dimension
 -- documents. A renamed state shows up in app_state_history before it breaks
 -- this chart.
+--
+-- runs_pct is of the runs that started. The steps are not strictly nested: the
+-- talent tree also opens from the pause menu, so a run can reach step 4 without a
+-- boss.
 CREATE OR REPLACE VIEW run_funnel AS
-SELECT 'started a run'             AS step, 1 AS step_seq, CAST(count(DISTINCT run_id) AS INTEGER) AS runs FROM run_pulse
-UNION ALL SELECT 'reached the boss entrance', 2, CAST(count(DISTINCT run_id) AS INTEGER) FROM run_pulse WHERE state = 'boss_entrance'
-UNION ALL SELECT 'fought the boss',           3, CAST(count(DISTINCT run_id) AS INTEGER) FROM run_pulse WHERE state = 'boss_fight'
-UNION ALL SELECT 'reached a reward screen',   4, CAST(count(DISTINCT run_id) AS INTEGER) FROM run_pulse WHERE state IN ('chooser', 'talents')
-UNION ALL SELECT 'entered a second stage',    5, CAST(count(DISTINCT run_id) AS INTEGER) FROM run_pulse WHERE state = 'stage_intro'
-UNION ALL SELECT 'won',                       6, CAST(count(DISTINCT run_id) AS INTEGER) FROM run_pulse WHERE state = 'win'
+WITH steps AS (
+    SELECT 'started a run' AS step, 1 AS step_seq, count(DISTINCT run_id) AS runs FROM run_pulse
+    UNION ALL
+    SELECT 'reached the boss entrance', 2, count(DISTINCT run_id) FROM run_pulse WHERE state = 'boss_entrance'
+    UNION ALL
+    SELECT 'fought the boss', 3, count(DISTINCT run_id) FROM run_pulse WHERE state = 'boss_fight'
+    UNION ALL
+    SELECT 'reached a reward screen', 4, count(DISTINCT run_id) FROM run_pulse WHERE state IN ('chooser', 'talents')
+    UNION ALL
+    SELECT 'entered a second stage', 5, count(DISTINCT run_id) FROM run_pulse WHERE state = 'stage_intro'
+    UNION ALL
+    SELECT 'won', 6, count(DISTINCT run_id) FROM run_pulse WHERE state = 'win'
+)
+SELECT step,
+       step_seq,
+       CAST(runs AS INTEGER) AS runs,
+       round(100.0 * runs / nullif(max(CASE WHEN step_seq = 1 THEN runs END) OVER (), 0), 1) AS runs_pct
+FROM steps
 ORDER BY step_seq;
 
 -- Combat profile per character from the event ring, normalised by seconds with
@@ -745,7 +910,14 @@ SELECT s.character_key,
        coalesce(a.hits_taken, 0)                           AS hits_taken,
        round(coalesce(a.hits_taken, 0) * 60.0 / nullif(s.sim_s, 0), 2) AS hits_taken_per_min,
        coalesce(a.pickups, 0)                              AS pickups,
-       coalesce(a.boss_hits, 0)                            AS boss_hits
+       coalesce(a.boss_hits, 0)                            AS boss_hits,
+       -- Only the archer and the ranger shoot arrows, and only an arrow sends
+       -- ARROW_MISS. NULL for the others means "the log cannot say", not "never".
+       -- shots counts presses. A volley can miss three times or more, so this is
+       -- a rate per 100 shots and not a share: it can pass 100.
+       CASE WHEN s.character_key IN ('archer', 'ranger') OR a.misses > 0
+            THEN round(100.0 * coalesce(a.misses, 0) / nullif(a.shots, 0), 1)
+       END                                                 AS misses_per_100_shots
 FROM sim s
 LEFT JOIN agg a ON a.character_key IS NOT DISTINCT FROM s.character_key
 ORDER BY s.character_key;

@@ -265,6 +265,24 @@ FROM incidents
 ORDER BY session_id, srv;
 
 --------------------------------------------------------------------------------
+-- Why records were refused. One row per reason quarantine holds, because a page
+-- may not count for itself. A rule that refused nothing has no row.
+--
+-- landed_pct is of every record that arrived. Three decimals, because one record in
+-- a few thousand would round to zero with fewer.
+--------------------------------------------------------------------------------
+CREATE OR REPLACE VIEW refused_by_reason AS
+SELECT reason,
+       relation,
+       CAST(count(*) AS INTEGER) AS records,
+       round(100.0 * count(*) / (SELECT landed_records FROM contract_reconciliation), 3) AS landed_pct,
+       min(srv)                  AS first_srv,
+       max(srv)                  AS last_srv
+FROM quarantine
+GROUP BY reason, relation
+ORDER BY records DESC, reason;
+
+--------------------------------------------------------------------------------
 -- Warehouse manifest, so a reader can tell fresh data from a fresh build.
 --
 -- A site can always report when it was built. Without this, it cannot report
