@@ -83,8 +83,8 @@ ORDER BY state_key, version_seq;
 --------------------------------------------------------------------------------
 -- dim_member. Type 2, every versioned reference member in one table.
 --
--- Characters and bosses have the same shape, a key and a description, so they
--- share one table and the dimension name is a column. Nothing downstream reads
+-- Characters, bosses and maps have the same shape, a key and a description, so
+-- they share one table and the dimension name is a column. Nothing downstream reads
 -- this table: each dimension keeps its own table below, so a join stays a join
 -- against dim_character rather than a filter a caller has to remember.
 --
@@ -96,7 +96,9 @@ CREATE OR REPLACE VIEW ref_members AS
 SELECT 'character' AS dimension, "char" AS member_key, note AS description, valid_from, valid_to
 FROM ref_char_versions
 UNION ALL
-SELECT 'boss', boss, note, valid_from, valid_to FROM ref_boss_versions;
+SELECT 'boss', boss, note, valid_from, valid_to FROM ref_boss_versions
+UNION ALL
+SELECT 'map', "map", note, valid_from, valid_to FROM ref_map_versions;
 
 CREATE OR REPLACE TABLE dim_member AS
 SELECT dimension,
@@ -120,7 +122,11 @@ CREATE OR REPLACE TABLE dim_boss AS
 SELECT member_key AS boss_key, description
 FROM dim_member WHERE dimension = 'boss' AND is_current;
 
--- One change log across both dimensions, published as one file. A reader asking
+CREATE OR REPLACE TABLE dim_map AS
+SELECT member_key AS map_key, description
+FROM dim_member WHERE dimension = 'map' AND is_current;
+
+-- One change log across the three dimensions, published as one file. A reader asking
 -- "what did the playbook say about archer before" reads this and nothing else.
 CREATE OR REPLACE VIEW reference_history AS
 SELECT dimension,

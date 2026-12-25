@@ -19,10 +19,11 @@ SELECT * FROM read_parquet('warehouse/raw/**/*.parquet', hive_partitioning = tru
 
 -- Reference dimensions, the second source. Documented domain, not observed values.
 CREATE OR REPLACE VIEW ref_modes  AS SELECT * FROM read_csv('fixtures/reference/modes.csv');
--- app_states.csv, characters.csv and boss_kinds.csv hold one row per version,
--- each with the dates it was valid in the game. The _versions views carry every
--- row for 22_gold.sql. ref_states, ref_chars and ref_bosses keep the shape every
--- check here reads: one row per member, its version still in force.
+-- app_states.csv, characters.csv, boss_kinds.csv and maps.csv hold one row per
+-- version, each with the dates it was valid in the game. The _versions views
+-- carry every row for 22_gold.sql. ref_states, ref_chars, ref_bosses and ref_maps
+-- keep the shape every check here reads: one row per member, its version still
+-- in force.
 CREATE OR REPLACE VIEW ref_state_versions AS
 SELECT * FROM read_csv('fixtures/reference/app_states.csv',
                        types = {'valid_from': 'TIMESTAMPTZ', 'valid_to': 'TIMESTAMPTZ'});
@@ -32,10 +33,20 @@ SELECT * FROM read_csv('fixtures/reference/characters.csv',
 CREATE OR REPLACE VIEW ref_boss_versions AS
 SELECT * FROM read_csv('fixtures/reference/boss_kinds.csv',
                        types = {'valid_from': 'TIMESTAMPTZ', 'valid_to': 'TIMESTAMPTZ'});
+CREATE OR REPLACE VIEW ref_map_versions AS
+SELECT * FROM read_csv('fixtures/reference/maps.csv',
+                       types = {'valid_from': 'TIMESTAMPTZ', 'valid_to': 'TIMESTAMPTZ'});
 CREATE OR REPLACE VIEW ref_states AS
 SELECT state, is_run_state, in_run, note FROM ref_state_versions WHERE valid_to IS NULL;
 CREATE OR REPLACE VIEW ref_chars  AS SELECT "char", note FROM ref_char_versions WHERE valid_to IS NULL;
 CREATE OR REPLACE VIEW ref_bosses AS SELECT boss, note   FROM ref_boss_versions WHERE valid_to IS NULL;
+CREATE OR REPLACE VIEW ref_maps   AS SELECT "map", note  FROM ref_map_versions  WHERE valid_to IS NULL;
+-- The two lists with no description of their own come straight from the game's
+-- generated schema, so neither has a second copy here to fall behind.
+CREATE OR REPLACE VIEW ref_alarm_classes AS
+SELECT unnest(enums.alarm_class) AS class FROM read_json('contracts/game_schema.json');
+CREATE OR REPLACE VIEW ref_events AS
+SELECT unnest(enums.event) AS event FROM read_json('contracts/game_schema.json');
 -- The known request origins. Not from the playbook: this one describes where
 -- the game runs, so scripts/sanitize_flightlog.py reads the same file.
 CREATE OR REPLACE VIEW ref_origins AS SELECT * FROM read_csv('fixtures/reference/origins.csv');
@@ -264,9 +275,15 @@ SELECT session_id, page_load_seq, client_id, srv, kind,
 FROM clean WHERE pulse IS NOT NULL;
 
 -- The LogEvent ring, drained. Event id is unique per page load, not per file.
+--
+-- The casts matter on a source where no record carries an event. The JSON reader
+-- then finds no element type, every field reads as JSON, and the kill windows in
+-- 22_gold.sql cannot subtract one timestamp from another.
 CREATE OR REPLACE TABLE events AS
 SELECT session_id, page_load_seq, client_id, drained_srv, drained_by,
-       e.id, e.level, e."timestamp", e.source, e.message, e.code
+       CAST(e.id AS BIGINT) AS id, CAST(e.level AS VARCHAR) AS level,
+       CAST(e."timestamp" AS BIGINT) AS "timestamp", CAST(e.source AS VARCHAR) AS source,
+       CAST(e.message AS VARCHAR) AS message, CAST(e.code AS VARCHAR) AS code
 FROM (
     SELECT session_id, page_load_seq, client_id, srv AS drained_srv, kind AS drained_by,
            unnest(events) AS e

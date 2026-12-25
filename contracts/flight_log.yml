@@ -2,8 +2,11 @@
 #
 # Source of truth: docs/playbooks/monitored-playtest.md in the crow-archer
 # repository, which documents the wire format the recorder and sink implement.
-# The enum members also exist as reference dimensions under fixtures/reference/,
-# and tests/test_contract.py asserts the two never drift apart.
+# The members of each list come from contracts/game_schema.json, a copy of the
+# file crow-archer generates from its own source. The state, mode, map, char and
+# boss members also exist as reference files under fixtures/reference/, with a
+# description each. tests/test_contract.py names every value the three disagree
+# on.
 #
 # Enforcement: pipeline/10_typed.sql. A row that violates any rule below is
 # written to the quarantine relation with a reason. Nothing is silently dropped.
@@ -28,13 +31,16 @@ optional_fields:
     notice: version of the publication notice the player saw
 
 enums:
+  # The event types are not repeated here. contracts/game_schema.json holds all
+  # 84, and pipeline/10_typed.sql reads them from that file.
   # 15 application states, the values the render dispatch branches on.
   state: [menu, charselect, mapselect, controls, playing, stage_intro,
           boss_entrance, boss_fight, paused, chooser, inventory, talents,
           gameover, win, multiplayer]
   mode: [brawl, waves, siege]
+  map: [forest, castle, maze, cavern, bastion]
   char: [archer, wizard, knight, ranger, sapper]
-  boss: [crowking, dark_archer, dark_knight, minotaur]   # nullable
+  boss: [crowking, dark_archer, dark_knight, minotaur, commander]   # nullable
   alarm_class: [loop-dead, logic-freeze, no-frames]
   trace_level: [off, time, ops]
   visibility: [visible, hidden]

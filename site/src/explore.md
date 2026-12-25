@@ -9,6 +9,7 @@ sql:
   clock_skew: ./data/curated/clock_skew.parquet
   contract_cap_history: ./data/curated/contract_cap_history.parquet
   contract_reconciliation: ./data/curated/contract_reconciliation.parquet
+  dim_map: ./data/curated/dim_map.parquet
   dimension_coverage: ./data/curated/dimension_coverage.parquet
   error_report: ./data/curated/error_report.parquet
   fact_boss_encounter: ./data/curated/fact_boss_encounter.parquet

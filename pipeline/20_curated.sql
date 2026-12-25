@@ -177,27 +177,31 @@ FROM per_load, (SELECT max(event_count) AS events_per_beat_peak FROM beats);
 --------------------------------------------------------------------------------
 -- Dimension coverage. The join that telemetry alone cannot produce.
 --------------------------------------------------------------------------------
+-- exercised counts documented values only. A value the contract does not know is
+-- in unknown_values, and counting it here would hide a gap behind it.
 CREATE OR REPLACE VIEW dimension_coverage AS
-SELECT 'state' AS dimension,
-       (SELECT count(*) FROM ref_states)                       AS documented,
-       (SELECT count(DISTINCT state) FROM pulses)              AS exercised,
-       (SELECT list(state ORDER BY state) FROM ref_states
-         WHERE state NOT IN (SELECT DISTINCT state FROM pulses)) AS never_seen
-UNION ALL
-SELECT 'mode', (SELECT count(*) FROM ref_modes),
-       (SELECT count(DISTINCT mode) FROM pulses),
-       (SELECT list(mode ORDER BY mode) FROM ref_modes
-         WHERE mode NOT IN (SELECT DISTINCT mode FROM pulses))
-UNION ALL
-SELECT 'char', (SELECT count(*) FROM ref_chars),
-       (SELECT count(DISTINCT "char") FROM pulses),
-       (SELECT list("char" ORDER BY "char") FROM ref_chars
-         WHERE "char" NOT IN (SELECT DISTINCT "char" FROM pulses))
-UNION ALL
-SELECT 'boss', (SELECT count(*) FROM ref_bosses),
-       (SELECT count(DISTINCT boss) FROM pulses WHERE boss IS NOT NULL),
-       (SELECT list(boss ORDER BY boss) FROM ref_bosses
-         WHERE boss NOT IN (SELECT DISTINCT boss FROM pulses WHERE boss IS NOT NULL));
+WITH documented AS (
+    SELECT 1 AS dimension_seq, 'state' AS dimension, state AS value FROM ref_states
+    UNION ALL SELECT 2, 'mode', mode   FROM ref_modes
+    UNION ALL SELECT 3, 'map',  "map"  FROM ref_maps
+    UNION ALL SELECT 4, 'char', "char" FROM ref_chars
+    UNION ALL SELECT 5, 'boss', boss   FROM ref_bosses
+),
+seen AS (
+    SELECT DISTINCT 'state' AS dimension, state AS value FROM pulses
+    UNION SELECT 'mode', mode   FROM pulses
+    UNION SELECT 'map',  "map"  FROM pulses
+    UNION SELECT 'char', "char" FROM pulses
+    UNION SELECT 'boss', boss   FROM pulses
+)
+SELECT d.dimension,
+       count(*)                                                     AS documented,
+       count(s.value)                                               AS exercised,
+       list(d.value ORDER BY d.value) FILTER (WHERE s.value IS NULL) AS never_seen
+FROM documented d
+LEFT JOIN seen s ON s.dimension = d.dimension AND s.value = d.value
+GROUP BY d.dimension_seq, d.dimension
+ORDER BY d.dimension_seq;
 
 --------------------------------------------------------------------------------
 -- Errors, with the frame that raised them.

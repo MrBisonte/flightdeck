@@ -60,6 +60,9 @@ COPY (SELECT * FROM game_summary)            TO 'warehouse/curated/game_summary.
 COPY (SELECT * FROM character_usage)         TO 'warehouse/curated/character_usage.parquet'         (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM boss_encounters_by_kind) TO 'warehouse/curated/boss_encounters_by_kind.parquet' (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM run_outcomes)            TO 'warehouse/curated/run_outcomes.parquet'            (FORMAT PARQUET, COMPRESSION ZSTD);
+-- dim_map ships because no view below carries a map description. The character
+-- and boss descriptions travel in character_usage and boss_encounters_by_kind.
+COPY (SELECT * FROM dim_map)                 TO 'warehouse/curated/dim_map.parquet'                 (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM contract_cap_history)    TO 'warehouse/curated/contract_cap_history.parquet'    (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM app_state_history)       TO 'warehouse/curated/app_state_history.parquet'       (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM reference_history)       TO 'warehouse/curated/reference_history.parquet'       (FORMAT PARQUET, COMPRESSION ZSTD);

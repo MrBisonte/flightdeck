@@ -109,9 +109,12 @@ class Recording:
         blockers = {"frozen": 0, "charging": False, "dashing": 0, "buried": False,
                     "snipeKeyHeld": False, "snipeKeyName": "Shift", "heldKeys": [],
                     "x": 80, "y": 528, "state": "playing", "char": "archer", "map": "forest"}
+        section = {"ms": 0.1, "msMax": 0.5, "fillRect": 0, "drawImage": 0, "fill": 0,
+                   "stroke": 0, "px": 0}
+        spans = {name: section for name in ("sim", "tiles", "fog", "bodies", "vignette", "hud")}
         return self._add("alarm", **{"class": alarm_class}, perf=1000,
                          pulse=dict(self._pulse), blockers=blockers,
-                         trace={"level": "time", "frames": 119, "spans": {}}, events=[])
+                         trace={"level": "time", "frames": 119, "spans": spans}, events=[])
 
     def err(self) -> dict:
         self.srv += 1000

@@ -1,7 +1,7 @@
 """Type 2 versioning on the reference dimensions, from declared dates.
 
-app_states.csv, characters.csv and boss_kinds.csv hold one row per version, and
-each row declares the dates it was valid. The committed files only carry first
+app_states.csv, characters.csv, boss_kinds.csv and maps.csv hold one row per
+version, and each row declares the dates it was valid. The committed files only carry first
 versions, so this module writes a longer history into a copy of the tree and
 asserts what the dimensions build from it:
 
@@ -36,7 +36,8 @@ REFERENCE = ROOT / "fixtures" / "reference"
 NEEDED = ("pipeline", "contracts", "scripts", "fixtures", "demo.sh")
 
 #: The versioned reference files and the column that keys each one.
-VERSIONED = {"app_states.csv": "state", "characters.csv": "char", "boss_kinds.csv": "boss"}
+VERSIONED = {"app_states.csv": "state", "characters.csv": "char", "boss_kinds.csv": "boss",
+             "maps.csv": "map"}
 
 #: The earliest fact in the fixtures. Every first version must start before it,
 #: or an as-of join from that fact finds nothing.
@@ -217,7 +218,7 @@ def test_a_withdrawn_member_leaves_the_checked_domain(versioned, monkeypatch):
     monkeypatch.chdir(versioned)
     bosses = [r[0] for r in query(versioned, "SELECT boss FROM ref_bosses")]
     assert "minotaur" not in bosses
-    assert len(bosses) == 3
+    assert len(bosses) == 4
 
 
 def test_a_rebuild_from_nothing_reproduces_the_history(baseline, tmp_path_factory):
@@ -229,7 +230,8 @@ def test_a_rebuild_from_nothing_reproduces_the_history(baseline, tmp_path_factor
               for work in (baseline, again)]
     assert builds[0] == builds[1]
     history, caps, states = builds[0]
-    assert len(history) == 9 and all(r[2] == 1 for r in history)
+    # 5 characters, 5 bosses and 5 maps.
+    assert len(history) == 15 and all(r[2] == 1 for r in history)
     assert len(caps) == 5
     assert len(states) == 15 and all(r[1] == 1 for r in states)
 

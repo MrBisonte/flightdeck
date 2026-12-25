@@ -1,9 +1,9 @@
-"""The contract, the reference dimensions and the SQL must agree.
+"""The game, the contract, the reference dimensions and the SQL must agree.
 
-contracts/flight_log.yml is the source of truth. The enum members are also
-committed as reference dimensions under fixtures/reference/, and the caps are
-repeated as constants in pipeline/10_typed.sql. Three copies of the same fact
-is two chances to drift, so these tests pin them together.
+contracts/game_schema.json is a copy of the lists the game generates from its
+own source. contracts/flight_log.yml repeats the short ones, fixtures/reference/
+adds a description and dates to each member, and pipeline/10_typed.sql repeats
+the caps. Each copy is a chance to drift, so these tests pin them together.
 """
 import csv
 import json
@@ -15,7 +15,17 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CONTRACT = yaml.safe_load((ROOT / "contracts" / "flight_log.yml").read_text(encoding="utf-8"))
+GAME = json.loads((ROOT / "contracts" / "game_schema.json").read_text(encoding="utf-8"))
 TYPED_SQL = (ROOT / "pipeline" / "10_typed.sql").read_text(encoding="utf-8")
+
+#: Every game list that has a reference file: the file and its key column.
+REFERENCE_FILES = {
+    "state": ("app_states.csv", "state"),
+    "mode": ("modes.csv", "mode"),
+    "map": ("maps.csv", "map"),
+    "char": ("characters.csv", "char"),
+    "boss": ("boss_kinds.csv", "boss"),
+}
 
 
 def read_reference(name: str, column: str) -> list[str]:
@@ -26,17 +36,33 @@ def read_reference(name: str, column: str) -> list[str]:
         return [row[column] for row in csv.DictReader(fh) if not row.get("valid_to")]
 
 
-@pytest.mark.parametrize(
-    "enum_key, csv_name, csv_column",
-    [
-        ("state", "app_states.csv", "state"),
-        ("mode", "modes.csv", "mode"),
-        ("char", "characters.csv", "char"),
-        ("boss", "boss_kinds.csv", "boss"),
-    ],
-)
-def test_reference_dimension_matches_contract_enum(enum_key, csv_name, csv_column):
-    assert read_reference(csv_name, csv_column) == CONTRACT["enums"][enum_key]
+def assert_same_members(field: str, name: str, members: list[str]) -> None:
+    """Compare one copy of a list with the game's own. The message names each
+    value to add or remove, because that is the fix."""
+    game = GAME["enums"][field]
+    missing = [v for v in game if v not in members]
+    extra = [v for v in members if v not in game]
+    assert not missing, f"{name} misses the {field} {missing}, which the game has"
+    assert not extra, f"{name} lists the {field} {extra}, which the game does not have"
+    assert len(members) == len(set(members)), f"{name} repeats a {field}"
+
+
+@pytest.mark.parametrize("field", sorted(REFERENCE_FILES))
+def test_the_reference_file_holds_every_member_the_game_has(field):
+    csv_name, column = REFERENCE_FILES[field]
+    assert_same_members(field, csv_name, read_reference(csv_name, column))
+
+
+@pytest.mark.parametrize("field", sorted(set(GAME["enums"]) - {"event"}))
+def test_the_contract_enum_holds_every_member_the_game_has(field):
+    assert_same_members(field, "flight_log.yml", CONTRACT["enums"].get(field, []))
+
+
+def test_the_event_list_has_one_home():
+    """84 names. A second copy would be the one that drifts."""
+    assert "event" not in CONTRACT["enums"]
+    assert len(GAME["enums"]["event"]) == 84
+    assert "game_schema.json" in TYPED_SQL
 
 
 def test_every_reference_origin_carries_a_contract_class():
