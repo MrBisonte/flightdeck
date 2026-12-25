@@ -92,5 +92,6 @@ COPY (SELECT * FROM character_combat)        TO 'warehouse/curated/character_com
 COPY (SELECT * FROM refused_by_reason)       TO 'warehouse/curated/refused_by_reason.parquet'             (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM fact_stage)              TO 'warehouse/curated/fact_stage.parquet'                    (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM stage_progress)          TO 'warehouse/curated/stage_progress.parquet'                (FORMAT PARQUET, COMPRESSION ZSTD);
+COPY (SELECT * FROM hero_actions)            TO 'warehouse/curated/hero_actions.parquet'                  (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM kill_group_summary)      TO 'warehouse/curated/kill_group_summary.parquet'            (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM kill_group_sizes)        TO 'warehouse/curated/kill_group_sizes.parquet'              (FORMAT PARQUET, COMPRESSION ZSTD);

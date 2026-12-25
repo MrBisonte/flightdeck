@@ -1073,3 +1073,174 @@ SELECT s.character_key,
 FROM sim s
 LEFT JOIN agg a ON a.character_key IS NOT DISTINCT FROM s.character_key
 ORDER BY s.character_key;
+
+--------------------------------------------------------------------------------
+-- Heroes: what the event ring proves about each weapon and ability.
+--------------------------------------------------------------------------------
+
+-- The catalog. One row per hero and action, read from the game's own code at
+-- src/legacy/game.js. message and weapon name the one event the game sends for it.
+--
+-- message is NULL where the game sends no event of its own. Those rows exist so a
+-- page can say so: an action that is missing from the list reads as "nobody used
+-- it", and that would be a guess.
+--
+-- Left out on purpose. KNIGHT_BLOODLUST fires when a stack goes and when it comes,
+-- so a count of it counts nothing a reader would recognise. ACTION_BLOCKED names no
+-- action. EXPLOSION names no thrower, and the bosses send it too.
+CREATE OR REPLACE TABLE dim_hero_action AS
+SELECT character_key, action_key, slot_seq, slot, label, message, weapon, note
+FROM (VALUES
+    ('archer', 'arrow', 1, 'weapon', 'Bow', 'WEAPON_FIRED', 'arrow',
+     'A volley from a braced stance is one use.'),
+    ('archer', 'pitchfork', 2, 'out of ammo', 'Pitchfork', 'WEAPON_FIRED', 'pitchfork', NULL),
+    ('archer', 'dynamite', 3, 'special', 'Dynamite', NULL, NULL,
+     'The throw sends no event. An explosion does not say who caused it.'),
+    ('archer', 'power_shot', 4, 'shift', 'Power shot', 'ARCHER_POWER_SHOT', NULL, NULL),
+    ('archer', 'headshot', 5, 'ultimate', 'Headshot', NULL, NULL,
+     'Sends no event of its own. Any ultimate counts it.'),
+    ('archer', 'arrow_rain', 5, 'ultimate', 'Arrow rain', 'ARCHER_RAIN', NULL, NULL),
+    ('archer', 'any_ultimate', 5, 'ultimate', 'Any ultimate', 'ULTIMATE_FIRED', NULL,
+     'Both ultimates of this hero together.'),
+    ('archer', 'braced', 6, 'meter', 'Fully braced', 'ARCHER_BRACED', NULL,
+     'Times the meter filled, not a key press.'),
+
+    ('wizard', 'bolt', 1, 'weapon', 'Magic bolt', 'WEAPON_FIRED', 'bolt', NULL),
+    ('wizard', 'broom', 2, 'out of ammo', 'Broom', 'WEAPON_FIRED', 'broom', NULL),
+    ('wizard', 'storm', 3, 'special', 'Lightning storm', 'STORM_CAST', NULL, NULL),
+    ('wizard', 'blink', 4, 'shift', 'Blink', 'WIZARD_BLINK', NULL, NULL),
+    ('wizard', 'vortex', 5, 'ultimate', 'Vortex', 'WIZARD_VORTEX', NULL, NULL),
+    ('wizard', 'beam', 5, 'ultimate', 'The beam', 'WIZARD_BEAM', NULL, NULL),
+    ('wizard', 'any_ultimate', 5, 'ultimate', 'Any ultimate', 'ULTIMATE_FIRED', NULL,
+     'Both ultimates of this hero together.'),
+
+    ('knight', 'spear', 1, 'weapon', 'Spear', 'WEAPON_FIRED', 'spear', NULL),
+    ('knight', 'javelin', 1, 'weapon', 'Javelin', 'WEAPON_FIRED', 'javelin', NULL),
+    ('knight', 'whirlwind', 3, 'special', 'Whirlwind', 'WHIRLWIND_START', NULL,
+     'Leaves out the fights with the dark knight, who sends the same event.'),
+    ('knight', 'shield_charge', 4, 'shift', 'Charge', 'KNIGHT_CHARGE', NULL, NULL),
+    ('knight', 'chained_swing', 4, 'shift', 'Swing inside a charge', 'KNIGHT_WHIRL_SWING', NULL, NULL),
+    ('knight', 'earthshatter', 5, 'ultimate', 'Earthshatter', 'KNIGHT_EARTHSHATTER', NULL, NULL),
+    ('knight', 'leap', 5, 'ultimate', 'The leap', 'KNIGHT_LEAP', NULL, NULL),
+    ('knight', 'any_ultimate', 5, 'ultimate', 'Any ultimate', 'ULTIMATE_FIRED', NULL,
+     'Both ultimates of this hero together.'),
+
+    ('ranger', 'crossbow', 1, 'weapon', 'Crossbow', 'WEAPON_FIRED', 'crossbow',
+     'A volley of bolts is one use. The volleys of full auto are in it.'),
+    ('ranger', 'pitchfork', 2, 'out of ammo', 'Pitchfork', 'WEAPON_FIRED', 'pitchfork', NULL),
+    ('ranger', 'satchel', 3, 'special', 'Satchel armed', 'SATCHEL_ARMED', NULL,
+     'The throw sends no event. This is the second press, which arms it.'),
+    ('ranger', 'net', 3, 'special', 'Net', 'WEAPON_FIRED', 'net', NULL),
+    ('ranger', 'mark', 4, 'shift', 'Mark', 'RANGER_MARK', NULL, NULL),
+    ('ranger', 'harpoon', 5, 'ultimate', 'Harpoon landed', 'RANGER_HARPOON_PULL', NULL,
+     'A harpoon that missed sends no event. Any ultimate counts it.'),
+    ('ranger', 'full_auto', 5, 'ultimate', 'Full auto', 'RANGER_FULL_AUTO', NULL, NULL),
+    ('ranger', 'any_ultimate', 5, 'ultimate', 'Any ultimate', 'ULTIMATE_FIRED', NULL,
+     'Both ultimates of this hero together.'),
+    ('ranger', 'momentum', 6, 'meter', 'Full momentum', 'RANGER_MOMENTUM', NULL,
+     'Times the meter filled, not a key press.'),
+
+    ('sapper', 'charge', 1, 'weapon', 'Bomb', 'WEAPON_FIRED', 'charge', NULL),
+    ('sapper', 'pitchfork', 2, 'out of ammo', 'Pitchfork', 'WEAPON_FIRED', 'pitchfork', NULL),
+    ('sapper', 'barrage', 3, 'special', 'Barrage', 'WEAPON_FIRED', 'barrage', NULL),
+    ('sapper', 'shock_shot', 4, 'shift', 'Shock shot', 'WEAPON_FIRED', 'sapperShot', NULL),
+    ('sapper', 'carpet_bomb', 5, 'ultimate', 'Carpet bomb', 'SAPPER_CARPET', NULL, NULL),
+    ('sapper', 'big_one', 5, 'ultimate', 'The big one', 'SAPPER_BIG_ONE', NULL, NULL),
+    ('sapper', 'any_ultimate', 5, 'ultimate', 'Any ultimate', 'ULTIMATE_FIRED', NULL,
+     'Both ultimates of this hero together.')
+) AS a (character_key, action_key, slot_seq, slot, label, message, weapon, note);
+
+-- Which weapon each WEAPON_FIRED names. The typed events table does not carry the
+-- free data of an event, so this reads the one field out of the record. wire_name
+-- keeps a sentence out of it.
+CREATE OR REPLACE VIEW fired_weapons AS
+WITH drained AS (
+    SELECT session_id, page_load_seq, srv AS drained_srv, unnest(events) AS e
+    FROM clean WHERE len(events) > 0
+)
+SELECT session_id, page_load_seq, drained_srv,
+       CAST(e.id AS BIGINT)                    AS event_id,
+       -- One name per event. A sender that repeats an id gets the first by name.
+       min(wire_name(e.data['kind'] ->> '$'))  AS weapon
+FROM drained
+WHERE is_game_event(e.source) AND e.message = 'WEAPON_FIRED'
+GROUP BY session_id, page_load_seq, drained_srv, event_id;
+
+-- One row per hero and action, used or not.
+--
+-- uses is NULL where the game sends no event, and NULL is not zero. A zero is a
+-- claim about the recordings only: an old build may not have sent the event yet.
+--
+-- A hero gets only his own events. The bosses reuse two of them: a dark knight
+-- spins with WHIRLWIND_START, so a wizard who fought him never whirled, and the
+-- knight's own spins are not counted while the two fight.
+CREATE OR REPLACE VIEW hero_actions AS
+WITH performed AS (
+    SELECT r.run_id, r.message,
+           coalesce(r.character_key, 'not recorded') AS character_key,
+           CASE WHEN r.message = 'WEAPON_FIRED' THEN coalesce(w.weapon, 'not recorded') END AS weapon
+    FROM run_events r
+    LEFT JOIN fired_weapons w
+           ON r.message = 'WEAPON_FIRED'
+          AND w.session_id = r.session_id
+          AND w.page_load_seq = r.page_load_seq
+          AND w.drained_srv = r.drained_srv
+          AND w.event_id IS NOT DISTINCT FROM r.event_id
+    WHERE r.message IN (SELECT message FROM dim_hero_action)
+      AND NOT (r.message = 'WHIRLWIND_START' AND EXISTS (
+              SELECT 1 FROM fact_boss_encounter b
+              WHERE b.run_id = r.run_id AND b.boss_key = 'dark_knight'
+                AND ms_outside(r.arrived_ts, b.started_srv, b.ended_srv)
+                    <= page_clock_tolerance_ms()))
+),
+named AS (
+    SELECT p.run_id, p.character_key,
+           coalesce(d.action_key, p.weapon) AS action_key,
+           d.action_key IS NOT NULL         AS in_catalog
+    FROM performed p
+    LEFT JOIN dim_hero_action d
+           ON d.character_key = p.character_key
+          AND d.message = p.message
+          AND d.weapon IS NOT DISTINCT FROM p.weapon
+    -- A weapon nobody listed stays. Any other event without a row is another
+    -- hero's or a boss's.
+    WHERE d.action_key IS NOT NULL OR p.message = 'WEAPON_FIRED'
+),
+counted AS (
+    SELECT character_key, action_key, in_catalog,
+           count(*)               AS uses,
+           count(DISTINCT run_id) AS runs_used
+    FROM named GROUP BY character_key, action_key, in_catalog
+),
+played AS (
+    SELECT coalesce(character_key, 'not recorded') AS character_key,
+           count(*) AS runs, sum(sim_active_s) AS sim_active_s
+    FROM fact_run GROUP BY 1
+),
+listed AS (
+    SELECT coalesce(d.character_key, c.character_key) AS character_key,
+           coalesce(d.action_key, c.action_key)       AS action_key,
+           d.slot, d.slot_seq,
+           coalesce(d.label, c.action_key)            AS label,
+           d.action_key IS NOT NULL                   AS in_catalog,
+           d.action_key IS NULL OR d.message IS NOT NULL AS leaves_event,
+           CASE WHEN d.action_key IS NULL THEN 'WEAPON_FIRED ' || c.action_key
+                ELSE d.message || coalesce(' ' || d.weapon, '') END AS source_event,
+           d.note,
+           coalesce(c.uses, 0)      AS uses,
+           coalesce(c.runs_used, 0) AS runs_used
+    FROM dim_hero_action d
+    FULL JOIN counted c
+           ON c.character_key = d.character_key AND c.action_key = d.action_key AND c.in_catalog
+)
+SELECT l.character_key, l.action_key, l.label, l.slot, l.slot_seq, l.in_catalog,
+       l.leaves_event, l.source_event,
+       CASE WHEN l.leaves_event THEN CAST(l.uses AS INTEGER) END      AS uses,
+       CAST(coalesce(p.runs, 0) AS INTEGER)                           AS runs,
+       CASE WHEN l.leaves_event THEN CAST(l.runs_used AS INTEGER) END AS runs_used,
+       CASE WHEN l.leaves_event
+            THEN round(l.uses * 60.0 / nullif(p.sim_active_s, 0), 1) END AS uses_per_min,
+       l.note
+FROM listed l
+LEFT JOIN played p USING (character_key)
+ORDER BY l.character_key, l.slot_seq NULLS LAST, l.action_key;
