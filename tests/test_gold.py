@@ -12,8 +12,8 @@ The assumptions:
     fact_run reports a span of maps and not one map.
   - run_seq is an INTEGER in Parquet. A window sum returns HUGEINT, and HUGEINT
     lands as DOUBLE, so a consumer would have to cast it back.
-  - No column anywhere claims a boss was killed. The recorder emits no defeat
-    event, so the strongest word available is "progressed".
+  - A boss is defeated only where the ring holds a BOSS_DEATH_START for that
+    fight. The state that followed a fight never decides it.
   - The event ring reaches a run through a 1.5 s tolerance on the run's srv
     bounds, and each event goes to one run. So kill_events sums to the ring's
     own kill count and not more.
@@ -169,7 +169,7 @@ def test_character_usage_lists_every_documented_character(con):
 def test_boss_counts_add_up(con):
     bad, = one(con, """
         SELECT count(*) FROM boss_encounters_by_kind
-        WHERE encounters <> progressed + died + won + unresolved
+        WHERE encounters <> defeated + died + unresolved
     """)
     assert bad == 0
 
@@ -177,18 +177,20 @@ def test_boss_counts_add_up(con):
 # --------------------------------------------------------------------------
 # Honesty
 # --------------------------------------------------------------------------
-def test_nothing_claims_a_boss_was_killed(con):
-    """No defeat event exists in the wire format, so no column may say so."""
-    outcomes = {r[0] for r in con.execute(
-        "SELECT DISTINCT outcome FROM fact_boss_encounter").fetchall()}
-    for word in ("killed", "kill", "defeated", "slain"):
-        assert not any(word in o.lower() for o in outcomes), f"{outcomes} claims a defeat"
+def test_every_defeat_rests_on_an_event(con):
+    """4 of the 9 fights, and the ring holds 4 death events."""
+    rows = con.execute("""
+        SELECT boss_key, count(*) FILTER (WHERE defeated), count(*)
+        FROM fact_boss_encounter GROUP BY 1 ORDER BY 1
+    """).fetchall()
+    assert rows == [("crowking", 2, 6), ("dark_archer", 1, 1),
+                    ("dark_knight", 1, 1), ("minotaur", 0, 1)]
 
 
-def test_the_gold_sql_says_progressed_is_a_proxy(con):
-    """The comment is the only thing stopping a reader misreading the column."""
-    sql = (ROOT / "pipeline" / "22_gold.sql").read_text(encoding="utf-8")
-    assert "proxy" in sql.lower()
+def test_the_outcome_and_the_flag_say_the_same(con):
+    rows = con.execute("SELECT DISTINCT outcome, defeated FROM fact_boss_encounter "
+                       "ORDER BY outcome").fetchall()
+    assert rows == [("defeated", True), ("died", False), ("unresolved", False)]
 
 
 def test_the_reference_data_decides_what_a_run_is(con):

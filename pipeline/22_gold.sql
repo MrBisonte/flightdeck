@@ -20,9 +20,10 @@
 --    state the file does not list is placed by its clock and its neighbours,
 --    see run_pulse, and unknown_values names it.
 --
--- 3. No defeat event exists. The wire format records no boss result, and `win`
---    never occurs in the fixtures. So a boss encounter carries the state that
---    followed it, and nothing here claims a kill. See the outcome CASE below.
+-- 3. A boss defeat is an event, not a guess. The game emits BOSS_DEATH_START
+--    when a boss falls, and fact_boss_encounter gives each one to one fight. The
+--    state that followed the fight travels beside it as next_state, and it
+--    decides only whether an undefeated fight ended in a death.
 --
 -- Slowly changing dimensions. Two kinds live here, and the split is deliberate.
 --
@@ -439,17 +440,21 @@ GROUP BY r.run_id, r.session_id, r.page_load_seq, r.run_seq, r.client_id;
 --------------------------------------------------------------------------------
 -- fact_boss_encounter. One row per contiguous block of pulses naming a boss.
 --
--- outcome is deliberately not "killed". The recorder emits no boss result, so
--- this column reports the state that followed the fight and nothing more.
--- `progressed` means the player reached a reward screen, which is the closest
--- available proxy for a defeat. It is a proxy, not evidence.
+-- A pulse with no boss ends the block. A siege can send the same boss twice, and
+-- the beats between the two waves are what tells the fights apart.
+--
+-- outcome has three values, decided in this order.
+--   defeated    a BOSS_DEATH_START event belongs to the fight. The player can
+--               still die in the second that follows, and the boss is down.
+--   died        no such event, and the next state is gameover.
+--   unresolved  neither. The player left, the page closed, or the player got
+--               past a boss without a defeat.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE TABLE fact_boss_encounter AS
 WITH boss_pulses AS (
     SELECT *,
            lag(boss_key) OVER (PARTITION BY run_id ORDER BY srv) AS prev_boss
     FROM run_pulse
-    WHERE boss_key IS NOT NULL
 ),
 blocked AS (
     SELECT *,
@@ -457,13 +462,14 @@ blocked AS (
                OVER (PARTITION BY run_id ORDER BY srv ROWS UNBOUNDED PRECEDING)
                AS INTEGER) AS encounter_seq
     FROM boss_pulses
+    WHERE boss_key IS NOT NULL
 ),
 bounds AS (
     SELECT run_id, encounter_seq,
            any_value(session_id)                        AS session_id,
            any_value(page_load_seq)                     AS page_load_seq,
            any_value(boss_key)                          AS boss_key,
-           any_value(character_key)                     AS character_key,
+           arg_min(character_key, srv)                  AS character_key,
            min(srv)                                     AS started_srv,
            max(srv)                                     AS ended_srv,
            round((max(srv) - min(srv)) / 1000.0, 1)     AS duration_s,
@@ -472,24 +478,46 @@ bounds AS (
            min(hp)                                      AS hp_min
     FROM blocked GROUP BY run_id, encounter_seq
 ),
+-- Each death event goes to one fight. The fight is timed on srv and the event on
+-- the page clock, so the match uses the tolerance run_events documents, and that
+-- tolerance can reach two fights when one follows the other. A death ends a
+-- fight, so a fight that had started at that moment comes before one that had
+-- not. The nearest of those wins, and the earlier one on a tie.
+deaths AS (
+    SELECT b.run_id, b.encounter_seq
+    FROM events e
+    JOIN bounds b ON b.session_id = e.session_id
+                 AND b.page_load_seq = e.page_load_seq
+                 AND ms_outside(e."timestamp", b.started_srv, b.ended_srv)
+                     <= page_clock_tolerance_ms()
+    WHERE is_game_event(e.source) AND e.message = 'BOSS_DEATH_START'
+    QUALIFY row_number() OVER (
+        PARTITION BY e.rowid
+        ORDER BY b.started_srv > e."timestamp",
+                 ms_outside(e."timestamp", b.started_srv, b.ended_srv),
+                 b.started_srv) = 1
+),
 followed AS (
-    SELECT b.*, (
-        SELECT arg_min(p.state, p.srv)
-        FROM pulses p
-        WHERE p.session_id = b.session_id
-          AND p.page_load_seq = b.page_load_seq
-          AND p.srv > b.ended_srv
-    ) AS next_state
+    SELECT b.*,
+           EXISTS (SELECT 1 FROM deaths d
+                   WHERE d.run_id = b.run_id AND d.encounter_seq = b.encounter_seq) AS defeated,
+           (SELECT arg_min(p.state, p.srv)
+            FROM pulses p
+            WHERE p.session_id = b.session_id
+              AND p.page_load_seq = b.page_load_seq
+              AND p.srv > b.ended_srv) AS next_state
     FROM bounds b
 )
 SELECT run_id || '/b' || encounter_seq AS encounter_id,
        run_id, session_id, page_load_seq, boss_key, character_key,
-       started_srv, ended_srv, duration_s, sim_active_s, kills_during, hp_min,
+       started_srv, ended_srv, duration_s, sim_active_s,
+       -- From the HUD counter on the pulses, so crows only.
+       kills_during, hp_min,
        coalesce(next_state, 'no further state') AS next_state,
+       defeated,
        CASE
-           WHEN next_state IN ('talents', 'chooser', 'stage_intro') THEN 'progressed'
-           WHEN next_state = 'gameover'                             THEN 'died'
-           WHEN next_state = 'win'                                  THEN 'won'
+           WHEN defeated                THEN 'defeated'
+           WHEN next_state = 'gameover' THEN 'died'
            ELSE 'unresolved'
        END AS outcome
 FROM followed;
@@ -529,19 +557,21 @@ FULL JOIN fact_run r ON r.character_key = d.character_key
 GROUP BY ALL
 ORDER BY runs DESC, character_key;
 
+-- FULL, so a boss nobody met keeps a row and so does one the reference does not
+-- know. in_contract tells them apart, and the second has no description.
 CREATE OR REPLACE VIEW boss_encounters_by_kind AS
-SELECT d.boss_key,
+SELECT coalesce(d.boss_key, e.boss_key)                             AS boss_key,
        d.description,
+       d.boss_key IS NOT NULL                                       AS in_contract,
        count(e.encounter_id)                                        AS encounters,
-       count(*) FILTER (WHERE e.outcome = 'progressed')             AS progressed,
+       count(*) FILTER (WHERE e.outcome = 'defeated')               AS defeated,
        count(*) FILTER (WHERE e.outcome = 'died')                   AS died,
-       count(*) FILTER (WHERE e.outcome = 'won')                    AS won,
        count(*) FILTER (WHERE e.outcome = 'unresolved')             AS unresolved,
        round(coalesce(sum(e.sim_active_s), 0), 1)                   AS sim_active_s
 FROM dim_boss d
-LEFT JOIN fact_boss_encounter e ON e.boss_key = d.boss_key
+FULL JOIN fact_boss_encounter e ON e.boss_key = d.boss_key
 GROUP BY ALL
-ORDER BY encounters DESC, d.boss_key;
+ORDER BY encounters DESC, boss_key;
 
 CREATE OR REPLACE VIEW run_outcomes AS
 SELECT outcome,
