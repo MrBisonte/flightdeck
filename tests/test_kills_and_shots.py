@@ -94,3 +94,39 @@ def test_an_event_between_two_close_runs_counts_once(warehouse_of):
     con = warehouse_of(recording)
     assert con.execute("SELECT kills, crow_kills FROM fact_run ORDER BY run_seq"
                        ).fetchall() == [(2, 3), (1, 1)]
+
+
+# --------------------------------------------------------------------------
+# A retry of the crow king
+# --------------------------------------------------------------------------
+def retry() -> Recording:
+    """The game puts the counter back to the ten kills that called him."""
+    recording = Recording()
+    recording.beat(state="boss_entrance", boss="crowking", kills=10)
+    recording.beat("CROW_KILLED", state="boss_fight", kills=11)
+    recording.beat("CROW_KILLED", kills=12)
+    recording.beat(state="gameover")
+    return recording
+
+
+def test_a_retry_counts_only_its_own_crows(warehouse_of):
+    con = warehouse_of(retry())
+    assert con.execute(f"SELECT {KILLS} FROM fact_run").fetchall() == [(2, 2, 0, 0, 2)]
+    assert con.execute("SELECT counter_kills, event_kills, agrees FROM kill_reconciliation"
+                       ).fetchall() == [(2, 2, True)]
+
+
+def test_a_retry_does_not_open_with_a_kill(warehouse_of):
+    con = warehouse_of(retry())
+    assert con.execute("SELECT t_first_kill_s, max_kills_one_beat FROM run_scorecard"
+                       ).fetchall() == [(1.0, 1)]
+
+
+def test_a_first_fight_keeps_the_ten_kills_before_it(warehouse_of):
+    recording = Recording()
+    recording.beat(*["CROW_KILLED"] * 10, kills=10)
+    recording.beat(state="boss_entrance", boss="crowking")
+    recording.beat("CROW_KILLED", state="boss_fight", kills=11)
+    con = warehouse_of(recording)
+    assert con.execute("SELECT counter_kills, event_kills FROM kill_reconciliation"
+                       ).fetchall() == [(11, 11)]

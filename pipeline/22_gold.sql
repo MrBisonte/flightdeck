@@ -298,10 +298,16 @@ numbered AS (
 )
 SELECT session_id || '#' || page_load_seq || '/' || run_seq AS run_id,
        session_id, page_load_seq, run_seq, client_id, srv, state,
-       character_key, mode_key, map, boss_key, kills, hp,
-       in_run, is_run_state, held_s
+       character_key, mode_key, map, boss_key,
+       -- The HUD counter, less the kills a retry of the crow king opens with. The
+       -- game puts it back to the ten that called him, and they belong to the run
+       -- before. Only a retry opens a run on his entrance.
+       kills - CASE WHEN first_value(state) OVER opening = 'boss_entrance'
+                    THEN first_value(kills) OVER opening ELSE 0 END AS kills,
+       hp, in_run, is_run_state, held_s
 FROM numbered
-WHERE in_run AND run_seq >= 1;
+WHERE in_run AND run_seq >= 1
+WINDOW opening AS (PARTITION BY session_id, page_load_seq, run_seq ORDER BY srv, record_id);
 
 --------------------------------------------------------------------------------
 -- run_events. The game events in the ring, placed inside the run they belong to.
@@ -362,9 +368,8 @@ FROM named WHERE victim IS NOT NULL;
 -- fact_run. One row per run.
 --
 -- kills is max(), not max() - min(), because the counter resets to zero when a
--- run starts from the menu. One start differs since crow-archer #64: a retry of
--- the crow king opens on the ten kills that called him, so its counter reads ten
--- more than its events. No fixture holds a retry.
+-- run starts from the menu. run_pulse has already taken off what a retry opens
+-- with.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE TABLE fact_run AS
 WITH bounds AS (
