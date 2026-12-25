@@ -6,6 +6,7 @@ one, so a new call cannot pass a test by accident.
 FAKE_GH_DIR holds the state. FAKE_GH_FAIL_AT=N makes the N-th call that changes
 something fail, before or after the change, as FAKE_GH_FAIL_WHEN says.
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -50,6 +51,10 @@ def find(state: dict, asset: int) -> tuple[dict, str]:
     fail(state, "404 Not Found")
 
 
+def digest(asset: int) -> str:
+    return "sha256:" + hashlib.sha256((home() / str(asset)).read_bytes()).hexdigest()
+
+
 def option(args: list[str], name: str) -> str:
     return args[args.index(name) + 1]
 
@@ -76,7 +81,8 @@ def delete(state: dict, asset: int) -> None:
 def answer(state: dict, args: list[str]) -> str:
     if args[:3] == ["api", "--paginate", "--slurp"]:
         return json.dumps([[{"tag_name": tag, "assets": [
-            {"name": n, "id": i, "state": "uploaded"} for n, i in assets.items()]}
+            {"name": n, "id": i, "state": "uploaded", "digest": digest(i)}
+            for n, i in assets.items()]}
             for tag, assets in state["releases"].items()]])
     if args[:2] == ["release", "create"]:
         change(state, lambda: state["releases"].setdefault(args[2], {}))

@@ -9,6 +9,8 @@ a folder, and the Releases of a GitHub repository.
 """
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import json
 import os
 import pathlib
@@ -89,6 +91,14 @@ class FolderStore:
         os.replace(staged, self._folder / name)
 
 
+@dataclasses.dataclass(frozen=True)
+class Asset:
+    """One file of a release, as GitHub lists it."""
+
+    id: int
+    digest: str | None            # sha256:<hex>, of the bytes GitHub holds
+
+
 class ReleaseStore:
     """The files as assets of GitHub Releases, through the `gh` command.
 
@@ -102,6 +112,9 @@ class ReleaseStore:
         1. upload the new file under a second name
         2. delete the old asset, by the id that the last read saw
         3. rename the new one
+
+    Two runs share the second name. So step 2 waits until GitHub lists the bytes of
+    this run under it.
 
     Step 2 names an id, not a file, so it fails when another run replaced the
     asset in the meantime. Nothing is confirmed to the server then, and the next
@@ -121,7 +134,7 @@ class ReleaseStore:
         assets = self._releases().get(self._tag(name), {})
         # Without the plain name, a write stopped between its steps 2 and 3.
         present = next((n for n in (name, self._staged(name)) if n in assets), None)
-        self._seen[name] = assets.get(name)
+        self._seen[name] = assets[name].id if name in assets else None
         if present is None:
             return False
         self._gh("release", "download", self._tag(name), "--repo", self._repository,
@@ -138,8 +151,8 @@ class ReleaseStore:
         assets = releases.get(tag, {})
         if staged in assets and name not in assets:
             # The staged file is the only copy, and the upload below would delete it.
-            self._rename(assets[staged], name)
-            self._seen[name] = assets[staged]
+            self._rename(assets[staged].id, name)
+            self._seen[name] = assets[staged].id
         with tempfile.TemporaryDirectory() as folder:
             renamed = pathlib.Path(folder) / staged
             shutil.copyfile(source, renamed)
@@ -149,10 +162,13 @@ class ReleaseStore:
         if uploaded is None:
             raise StoreError(f"GitHub does not list {staged} after its upload.",
                              "Run the job again. The old file is still in place.")
+        if uploaded.digest != f"sha256:{hashlib.sha256(source.read_bytes()).hexdigest()}":
+            raise StoreError(f"Another run wrote {name} at the same time.",
+                             "Run the job again. The old file is still in place.")
         if self._seen.get(name) is not None:
             self._api("DELETE", f"releases/assets/{self._seen[name]}")
-        self._rename(uploaded, name)
-        self._seen[name] = uploaded
+        self._rename(uploaded.id, name)
+        self._seen[name] = uploaded.id
 
     @staticmethod
     def _tag(name: str) -> str:
@@ -163,11 +179,12 @@ class ReleaseStore:
     def _staged(name: str) -> str:
         return name.replace(".parquet", ".new.parquet")
 
-    def _releases(self) -> dict[str, dict[str, int]]:
-        """The id of each whole asset, by release tag and asset name."""
+    def _releases(self) -> dict[str, dict[str, Asset]]:
+        """Each whole asset, by release tag and asset name."""
         pages = json.loads(self._gh("api", "--paginate", "--slurp",
                                     f"repos/{self._repository}/releases?per_page=100"))
-        return {release["tag_name"]: {asset["name"]: asset["id"] for asset in release["assets"]
+        return {release["tag_name"]: {asset["name"]: Asset(asset["id"], asset.get("digest"))
+                                      for asset in release["assets"]
                                       if asset["state"] == "uploaded"
                                       and asset["name"].endswith(".parquet")}
                 for page in pages for release in page
