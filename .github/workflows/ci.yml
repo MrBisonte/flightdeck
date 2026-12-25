@@ -131,7 +131,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: site/package-lock.json
+          cache-dependency-path: |
+            site/package-lock.json
+            web/package-lock.json
 
       - name: Exporters build their payloads
         run: ./demo.sh export
@@ -171,6 +173,17 @@ jobs:
             [ "$attempt" = 3 ] || sleep $((attempt * 15))
           done
           exit 1
+
+      # The new site, on the same Parquet. Built and tested here, not published: its
+      # pages are empty until they replace site/.
+      - name: Web checks, tests and build
+        env:
+          SITE_BASE: flightdeck/next
+        run: |
+          npm ci --prefix web
+          npm run check --prefix web
+          npm test --prefix web
+          npm run build --prefix web
 
       # The deploy job publishes this artifact, so the site that goes live is
       # the one this job built and tested.
