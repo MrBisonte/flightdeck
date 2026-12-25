@@ -22,7 +22,8 @@ import subprocess
 
 import pytest
 
-from helpers import copy_tree, page_load_hash, require_tools, run_demo, write_log
+from helpers import (copy_tree, page_load_hash, require_tools, run_demo, write_log,
+                     write_store)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -40,7 +41,9 @@ DEV_PORT_ORIGIN = "http://localhost:8090"
 
 CID_PUBLIC = "3f2a1c88-9b4e-4d21-8f7a-5c6d0e1b2a34"
 CID_LOCAL = "7b1d4e02-6a35-4c19-9e28-1f3b5d7c9a06"
-CID_OLDER = "c04f81aa-2d67-4b53-8a71-0e9c6b4d2f15"
+CID_TWIN_A = "c04f81aa-2d67-4b53-8a71-0e9c6b4d2f15"
+CID_TWIN_B = "d15a92bb-3e78-4c64-9b82-1fad7c5e3a26"
+TWIN_SESSION = "session-2026-09-11T09-00-00-000Z"
 FULL_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
            "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.3537.57")
 
@@ -99,22 +102,21 @@ def live_run(tmp_path_factory):
     shutil.copytree(ROOT / "fixtures" / "reference", work / "fixtures" / "reference")
 
     source_dir = work / "captures"
-    # Two captures, so "newest wins" has something to choose between. The older
-    # one carries three times the beats, which makes the wrong choice obvious.
-    #
-    # The newer file holds two page loads, one per origin. A session file is
-    # not a page load, and the two origins the reference treats differently
-    # both have to travel through one run.
-    older = source_dir / "session-2026-09-11T08-00-00-000Z.jsonl"
-    newer = source_dir / "session-2026-09-11T09-00-00-000Z.jsonl"
-    write_log(older, capture(1_789_000_000_000, 9, PUBLIC_ORIGIN, CID_OLDER))
-    write_log(newer, capture(1_789_100_000_000, 3, PUBLIC_ORIGIN, CID_PUBLIC)
-                     + capture(1_789_200_000_000, 2, DEV_PORT_ORIGIN, CID_LOCAL))
-    # The modification times are set the wrong way round on purpose. demo.sh
-    # picks on the timestamp in the filename, so the file named 09:00 has to
-    # win even though the file named 08:00 was touched more recently.
-    os.utime(older, (2_000_000, 2_000_000))
-    os.utime(newer, (1_000_000, 1_000_000))
+    # Three files, in the two kinds of name the sink has written. The first holds
+    # two page loads, one per origin: a session file is not always a page load,
+    # and the two origins the reference treats differently both have to travel
+    # through one run. The other two hold one page load each and share one session
+    # id, because both page loads opened in the same millisecond.
+    write_log(source_dir / "session-2026-09-11T08-00-00-000Z.jsonl",
+              capture(1_789_100_000_000, 3, PUBLIC_ORIGIN, CID_PUBLIC)
+              + capture(1_789_200_000_000, 2, DEV_PORT_ORIGIN, CID_LOCAL))
+    for cid, beats in ((CID_TWIN_A, 9), (CID_TWIN_B, 4)):
+        write_log(source_dir / f"{TWIN_SESSION}_{cid}.jsonl",
+                  capture(1_789_300_000_000, beats, PUBLIC_ORIGIN, cid))
+    # What the last live run left behind, and a store. Neither belongs to this run.
+    left_over = capture(1_789_000_000_000, 7, PUBLIC_ORIGIN, "left-over-0001")
+    write_log(work / "warehouse" / "live" / "session-2026-09-10T08-00-00-000Z.jsonl", left_over)
+    write_store(work / "warehouse" / "store", {"2026-09-10T09-00-00-000Z": left_over})
 
     run_demo(work, "--live", str(source_dir), "build")
     return work
@@ -154,17 +156,16 @@ def test_an_empty_capture_directory_fails_with_a_reason(tmp_path):
     assert "no *.jsonl under" in done.stderr
 
 
-def test_the_newest_capture_wins(live_run):
-    """Two page loads, from the later file. The older file has nine beats.
-
-    The fixture gives the older file the more recent modification time, so a
-    run that sorted on mtime would read nine beats and fail here.
-    """
+def test_every_file_in_the_folder_is_read_and_nothing_else(live_run):
+    """Beats per page load. The two that share a session id stay apart."""
     with warehouse(live_run) as con:
-        sessions, beats = con.execute(
-            "SELECT count(*), (SELECT count(*) FROM beats) FROM sessions").fetchone()
-    assert sessions == 2
-    assert beats == 5
+        rows = con.execute(
+            "SELECT session_id, page_load_seq, beats FROM sessions ORDER BY ALL").fetchall()
+    twin = TWIN_SESSION.removeprefix("session-")
+    assert rows[:2] == [("2026-09-11T08-00-00-000Z", 1, 3), ("2026-09-11T08-00-00-000Z", 2, 2)]
+    # The hash of the cid ranks two that opened together, so the order is open.
+    assert [row[:2] for row in rows[2:]] == [(twin, 1), (twin, 2)]
+    assert {row[2] for row in rows[2:]} == {9, 4}
 
 
 def test_the_contract_reconciles_on_a_live_capture(live_run):
@@ -199,7 +200,8 @@ def test_the_recorders_own_client_id_survives(live_run):
     """DEF-09, pinned. A real UUID has to read as text, not as a UUID column."""
     with warehouse(live_run) as con:
         rows = con.execute(
-            "SELECT client_id, has_native_client_id FROM sessions ORDER BY hello_srv"
+            "SELECT client_id, has_native_client_id FROM sessions "
+            "WHERE session_id = '2026-09-11T08-00-00-000Z' ORDER BY hello_srv"
         ).fetchall()
     assert rows == [(page_load_hash(CID_PUBLIC), True), (page_load_hash(CID_LOCAL), True)]
 
@@ -211,8 +213,8 @@ def test_the_typed_layer_keeps_the_origin_the_page_came_from(live_run):
     """Derived from href, because the wire format carries no origin field."""
     with warehouse(live_run) as con:
         rows = con.execute(
-            "SELECT origin, origin_kind, origin_may_publish FROM sessions "
-            "ORDER BY hello_srv").fetchall()
+            "SELECT DISTINCT origin, origin_kind, origin_may_publish FROM sessions "
+            "ORDER BY origin DESC").fetchall()
     assert rows == [(PUBLIC_ORIGIN, "public", True),
                     (DEV_PORT_ORIGIN, "local", False)]
 
@@ -223,7 +225,7 @@ def test_the_published_build_keeps_its_origin_on_the_site(live_run):
 
     path = (live_run / "warehouse" / "curated" / "session_summary.parquet").as_posix()
     rows = duckdb.connect().execute(
-        f"SELECT origin, origin_kind FROM read_parquet('{path}') ORDER BY origin_kind"
+        f"SELECT DISTINCT origin, origin_kind FROM read_parquet('{path}') ORDER BY origin_kind"
     ).fetchall()
     # The withheld page load keeps its class and loses its host.
     assert rows == [(None, "local"), (PUBLIC_ORIGIN, "public")]

@@ -50,6 +50,15 @@ Run one step at a time with a step name:
 Steps: `check`, `raw`, `typed`, `curated`, `gold`, `publish`, `load`,
 `export`. `build` runs the five steps that write the warehouse.
 
+To build with the runs that players published, copy the public store first:
+
+```bash
+python scripts/recordings.py pull warehouse/store && ./demo.sh build
+```
+
+[docs/recordings.md](docs/recordings.md) says where those runs come from, what the
+store keeps of them, and how to delete one.
+
 ## The idea
 
 A page can report the wrong time. A page cannot change when its data arrived.
@@ -113,11 +122,13 @@ that throttling does not explain.
 | `fixtures/raw/` | Four real sessions, sanitized |
 | `fixtures/reference/` | The documented domain as CSV, the second source, plus the origins a capture may keep |
 | `pipeline/` | The seven pipeline steps, in order |
-| `scripts/` | The sanitizer, a credential scan, an STE doc check |
+| `scripts/recordings.py` | Copies recordings from the game server, and deletes one by its code |
+| `scripts/` | The sanitizer, the schema comparison with the game, a credential scan, an STE doc check |
 | `site/` | The analytics site over the curated Parquet |
 | `docs/architecture.md` | End to end, data flows, ownership |
 | `docs/hlad.md` | The relational model: objects, units, keys, runtime topology, worked records |
 | `docs/adr/` | One file per decision that would otherwise need re-arguing |
+| `docs/recordings.md` | The store of published recordings: format, commands, setup |
 | `docs/runbook-export.md` | Human setup for sending telemetry to a backend |
 | `docs/defect-log.md` | Every defect found while building this, and its fix |
 | `demo.sh` | Every step, one command |
@@ -174,14 +185,14 @@ restyles the page for a reader who wants the answer. Neither view recomputes
 anything, so the two cannot disagree.
 
 The site is live at https://mrbisonte.github.io/flightdeck/. A push to `main`
-rebuilds it, and a weekly cron rebuilds it on Mondays.
+rebuilds it. A daily run at 05:00 UTC copies new recordings and rebuilds it too.
 
 ## Three rules this repository follows
 
 | Rule | Result |
 |---|---|
 | **Drop nothing** | A bad record moves to `quarantine` with a reason. The counts reconcile |
-| **Make no network calls** | The exporter prints its payloads and exits. It reads no token |
+| **Make no network calls in the pipeline** | A build reads local files. The exporter prints its payloads and exits. Only `scripts/recordings.py` and `scripts/check_game_schema.py` use the network |
 | **Claim only what runs** | Snowflake stays a documented path. The pipeline needs no external service |
 
 ## License
