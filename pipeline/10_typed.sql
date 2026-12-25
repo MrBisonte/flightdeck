@@ -355,13 +355,20 @@ SELECT record_id, session_id, page_load_seq, client_id, srv, kind,
 FROM clean WHERE pulse IS NOT NULL;
 
 -- The LogEvent ring, drained. Event id is unique per page load, not per file.
+--
+-- timestamp is the page's own clock. arrived_ts is the same moment on the server
+-- clock: the page stamps each record with wall as it sends it and the sink adds
+-- srv, so srv - wall is how far the two clocks sit apart, the trip included.
+-- Whatever places an event against srv reads arrived_ts. A page a minute slow
+-- would otherwise have no event inside any of its runs.
 CREATE OR REPLACE TABLE events AS
 SELECT session_id, page_load_seq, client_id, drained_srv, drained_by,
        CAST(e.id AS BIGINT) AS id, e.level, CAST(e."timestamp" AS BIGINT) AS "timestamp",
+       CAST(e."timestamp" AS BIGINT) + drained_srv - wall AS arrived_ts,
        e.source, e.message, e.code
 FROM (
     SELECT session_id, page_load_seq, client_id, srv AS drained_srv, kind AS drained_by,
-           unnest(events) AS e
+           wall, unnest(events) AS e
     FROM clean WHERE events IS NOT NULL AND len(events) > 0
 );
 

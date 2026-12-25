@@ -313,10 +313,11 @@ WINDOW opening AS (PARTITION BY session_id, page_load_seq, run_seq ORDER BY srv,
 -- run_events. The game events in the ring, placed inside the run they belong to.
 --
 -- pulses carry srv, the server clock. The event ring carries only the page
--- clock, so the two cannot be compared directly. A 1.5 s tolerance either side
--- of the run's srv bounds absorbs the skew: clock_skew measures 0 to 9 ms on
--- localhost and 473 to 593 ms on the published build, so 1500 ms clears the
--- worst case by more than double.
+-- clock, so the join reads arrived_ts, which 10_typed.sql moves to the server
+-- clock. What is left is the beat: an event waits up to a second in the ring, so
+-- the last kills of a run arrive after its last pulse. A 1.5 s tolerance either
+-- side of the run's srv bounds covers that and a slow request. ts stays on the
+-- page clock, because the gap between two kills is the page's to measure.
 --
 -- The tolerance alone is not enough. A player who restarts at once opens a run
 -- about a second after the last one, and the window then reaches both. So each
@@ -329,7 +330,7 @@ WINDOW opening AS (PARTITION BY session_id, page_load_seq, run_seq ORDER BY srv,
 --------------------------------------------------------------------------------
 CREATE OR REPLACE MACRO page_clock_tolerance_ms() AS 1500;
 
--- How far a page timestamp sits outside a span of server time. 0 inside it.
+-- How far a moment sits outside a span of time, both on the server clock. 0 inside it.
 CREATE OR REPLACE MACRO ms_outside(ts, first_srv, last_srv) AS
     greatest(first_srv - ts, ts - last_srv, 0);
 
@@ -345,11 +346,11 @@ SELECT r.run_id, r.character_key, e.message, e."timestamp" AS ts
 FROM events e
 JOIN runs r ON e.session_id = r.session_id
            AND e.page_load_seq = r.page_load_seq
-           AND ms_outside(e."timestamp", r.s0, r.s1) <= page_clock_tolerance_ms()
+           AND ms_outside(e.arrived_ts, r.s0, r.s1) <= page_clock_tolerance_ms()
 WHERE is_game_event(e.source)
 -- events is a table, so its rowid names one event.
 QUALIFY row_number() OVER (PARTITION BY e.rowid
-                           ORDER BY ms_outside(e."timestamp", r.s0, r.s1), r.s0) = 1;
+                           ORDER BY ms_outside(e.arrived_ts, r.s0, r.s1), r.s0) = 1;
 
 -- The kill events alone. Every event-grain view below stands on this. The game
 -- sends one event type per kind of victim, and this is where the three meet.
@@ -484,9 +485,8 @@ bounds AS (
            min(hp)                                      AS hp_min
     FROM blocked GROUP BY run_id, encounter_seq
 ),
--- Each death event goes to one fight. The fight is timed on srv and the event on
--- the page clock, so the match uses the tolerance run_events documents, and that
--- tolerance can reach two fights when one follows the other. A death ends a
+-- Each death event goes to one fight. The match uses the tolerance run_events
+-- documents, and it can reach two fights when one follows the other. A death ends a
 -- fight, so a fight that had started at that moment comes before one that had
 -- not. The nearest of those wins, and the earlier one on a tie.
 deaths AS (
@@ -494,13 +494,13 @@ deaths AS (
     FROM events e
     JOIN bounds b ON b.session_id = e.session_id
                  AND b.page_load_seq = e.page_load_seq
-                 AND ms_outside(e."timestamp", b.started_srv, b.ended_srv)
+                 AND ms_outside(e.arrived_ts, b.started_srv, b.ended_srv)
                      <= page_clock_tolerance_ms()
     WHERE is_game_event(e.source) AND e.message = 'BOSS_DEATH_START'
     QUALIFY row_number() OVER (
         PARTITION BY e.rowid
-        ORDER BY b.started_srv > e."timestamp",
-                 ms_outside(e."timestamp", b.started_srv, b.ended_srv),
+        ORDER BY b.started_srv > e.arrived_ts,
+                 ms_outside(e.arrived_ts, b.started_srv, b.ended_srv),
                  b.started_srv) = 1
 ),
 followed AS (

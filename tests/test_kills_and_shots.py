@@ -3,6 +3,8 @@
 The HUD counts crows. The game keeps skeletons and soldiers in counters of their
 own and sends neither, so the event ring is the only record of them.
 """
+import pytest
+
 from helpers import Recording
 
 
@@ -130,3 +132,23 @@ def test_a_first_fight_keeps_the_ten_kills_before_it(warehouse_of):
     con = warehouse_of(recording)
     assert con.execute("SELECT counter_kills, event_kills FROM kill_reconciliation"
                        ).fetchall() == [(11, 11)]
+
+
+# --------------------------------------------------------------------------
+# A page whose clock is wrong
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize("skew_ms", [-86_400_000, -5_000, 0, 5_000, 86_400_000])
+def test_a_wrong_page_clock_changes_no_count(warehouse_of, skew_ms):
+    """A computer five seconds slow once lost every kill and its defeat."""
+    recording = Recording()
+    recording.beat(*["CROW_KILLED"] * 3, kills=3)
+    recording.beat("CROW_KILLED", state="boss_fight", boss="crowking", kills=4)
+    recording.beat("BOSS_DEATH_START")
+    recording.beat(state="chooser", boss=None)
+    for record in recording.records:
+        record["wall"] += skew_ms
+        for event in record.get("events", []):
+            event["timestamp"] += skew_ms
+    con = warehouse_of(recording)
+    assert con.execute("SELECT kills, kill_events FROM fact_run").fetchall() == [(4, 4)]
+    assert con.execute("SELECT outcome FROM fact_boss_encounter").fetchall() == [("defeated",)]
