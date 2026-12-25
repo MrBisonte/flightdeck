@@ -5,16 +5,73 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # Weekly, Monday 06:00 UTC. Daily: '0 6 * * *'. Monthly: '0 6 1 * *'.
+    # Daily, 05:00 UTC. The game server deletes a recording 30 days after its last
+    # write, and only when it has a confirmed copy.
     # GitHub Actions allows no expression here, so this line is the one knob.
-    - cron: '0 6 * * 1'
+    - cron: '0 5 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # Copies the closed recordings from the game server into the public store, which
+  # is the Releases of this repository. docs/recordings.md has the rules.
+  #
+  # It runs on main only, on the schedule or by hand. A pull request never starts
+  # it, so the two secrets never meet code that nobody merged.
+  fetch:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The one job that writes: a Release needs contents. The others only read.
+    permissions:
+      contents: write
+    # Two copies at once would replace each other's month file.
+    concurrency:
+      group: recordings
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      # A missing secret or a server that does not answer fails this job, which
+      # turns the run red. The next job still builds the site, from the recordings
+      # that are stored.
+      - name: Copy new recordings into the store
+        env:
+          FLIGHT_READ_KEY: ${{ secrets.FLIGHT_READ_KEY }}
+          RECORDING_CODE_KEY: ${{ secrets.RECORDING_CODE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/recordings.py fetch
+
+  # A value the game has and the contract does not have turns the scheduled run
+  # red. The site still deploys: the pipeline keeps and flags such a value.
+  game-schema:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The contract names what the game names
+        run: python3 scripts/check_game_schema.py
+
   test:
+    needs: fetch
+    # Without a status function here, a failed or skipped fetch would skip this job.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -48,6 +105,18 @@ jobs:
       # build reports green with 56 tests that never ran.
       - name: Checks and tests
         run: ./demo.sh check
+
+      # After the tests, never before them: they compare the build with the numbers
+      # of the fixtures. The store is public, so a pull request reads it too. When
+      # GitHub does not answer, this step fails and the site that is live stays. A
+      # deploy without the store would take every published recording off the site.
+      - name: Read the recording store
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/recordings.py pull warehouse/store
+
+      - name: Pipeline runs on the fixtures and the store
+        run: ./demo.sh build
 
       - name: Contract reconciles
         run: |
@@ -112,7 +181,9 @@ jobs:
 
   deploy:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    # A failed fetch is in the chain of needs, so the default condition would skip
+    # this job although the site is built and tested.
+    if: ${{ !cancelled() && needs.test.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     # GitHub Pages needs both. A free personal plan also needs the repository
     # to be public: until then this job fails and the test job still passes.
