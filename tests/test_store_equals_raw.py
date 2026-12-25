@@ -32,6 +32,7 @@ WITHHELD = {
     "error_report": {"msg", "top_frame", "top_location"},
     "session_context": {"error_messages"},
     "incident_timeline": {"detail"},
+    "build_incidents": {"what", "location"},
 }
 
 
