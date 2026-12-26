@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
-import { rowsOf, publishView, type Batch } from "../src/lib/wasm.ts";
+import { rowsOf, publishView, statements, type Batch } from "../src/lib/wasm.ts";
 
 export interface Job {
   curated: string;
@@ -39,7 +39,7 @@ const results = [];
 for (const { id, sql, remake } of queries) {
   try {
     if (remake) await publishView((s) => connection.query(s), remake);
-    results.push({ id, rows: rows(sql) });
+    results.push({ id, rows: rows(sql), statements: statements(sql, db.tokenize(sql)) });
   } catch (error) {
     results.push({ id, error: String(error) });
   }

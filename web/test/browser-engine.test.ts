@@ -23,8 +23,16 @@ const TYPES = [
 ];
 const files = (dir: string) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name);
 
+/** Texts with more than one statement, or with semicolons that end none. */
+const SPLITS = [
+  { sql: "SELECT 1", parts: ["SELECT 1"] },
+  { sql: "SELECT 'é;弓' AS a; -- b;c\nSELECT $$;$$ /* ; */ ;; -- end;", parts: ["SELECT 'é;弓' AS a", " -- b;c\nSELECT $$;$$ /* ; */ "] },
+  { sql: "-- only a comment;", parts: [] },
+  { sql: " ; ", parts: [] },
+];
+
 let cli: Query[] = [];
-let wasm: { id: string; rows?: Row[]; error?: string }[] = [];
+let wasm: { id: string; rows?: Row[]; statements?: string[]; error?: string }[] = [];
 
 before(async () => {
   const names = await relations(PLACES.curated);
@@ -44,6 +52,7 @@ before(async () => {
   ];
   reader.push(...TYPES.map((type) => ({ id: `type/${type}`, sql: `SELECT v, v::VARCHAR AS text FROM (SELECT ${type} AS v)` })));
   reader.push({ id: "numbers", sql: "SELECT 5::BIGINT AS a, 1.50 AS b, sum(2) AS c, 0.1::FLOAT AS d, 0.1::DOUBLE AS e, true AS f, NULL AS g, [1.50] AS h, union_value(n := 7) AS i, -0.05 AS j, 'inf'::DOUBLE AS k" });
+  reader.push(...SPLITS.map(({ sql }) => ({ id: `split/${sql}`, sql })));
   cli = await Promise.all(queries.map(({ id, sql }) => runQuery(id, sql, PLACES.curated, duckdbCli)));
 
   // The engine finds our copy of its Parquet reader here, so it downloads none.
@@ -92,6 +101,10 @@ test("a value of any type reads as DuckDB prints it", () => {
 
 test("a number stays a number, and a decimal inside a list is not garbage", () => {
   assert.deepEqual(wasm.find((q) => q.id === "numbers")?.rows, [{ a: 5, b: 1.5, c: 2, d: 0.1, e: 0.1, f: true, g: null, h: "[1.5]", i: 7, j: -0.05, k: null }]);
+});
+
+test("a semicolon ends a statement only outside a string and a comment", () => {
+  for (const { sql, parts } of SPLITS) assert.deepEqual(wasm.find((q) => q.id === `split/${sql}`)?.statements, parts, sql);
 });
 
 test("the engine needs only the extension file this site serves", () => {

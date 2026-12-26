@@ -9,13 +9,13 @@ const note = find("#run .note");
 const status = find("#run [role=status]");
 const result = find("#run .result");
 const act = find("#run .act");
-const run = act.querySelector("button")!;
+const run = find<HTMLButtonElement>("#run [data-run]");
 const save = find<HTMLButtonElement>("[data-csv]");
 
 /** The SQL of the last press, because the reader can edit while it runs. */
 let ran = "";
-/** Every row of the last result. The page draws only the first of them. */
-let last: Result = { columns: [], rows: [] };
+/** The last result. The page draws only the first of its rows. */
+let last: Result = { columns: [], rows: [], more: false, statements: 0 };
 
 /** Put SQL in the editor. The reader decides whether to run it. */
 function open(sql: string, message: string): void {
@@ -66,7 +66,10 @@ run.addEventListener("click", () => {
   ran = editor.value;
   note.textContent = ran.trim() ? "" : "The editor is empty. Write SQL, or take a question below.";
 });
-result.addEventListener("rows", (event) => { last = (event as CustomEvent<Result>).detail; });
+result.addEventListener("rows", (event) => {
+  last = (event as CustomEvent<Result>).detail;
+  if (last.more) note.textContent = `The CSV has the first ${last.rows.length.toLocaleString("en-GB")} rows only.`;
+});
 new MutationObserver(() => {
   save.hidden = !result.querySelector("th");
   if (!save.hidden && ran !== editor.value) note.textContent = "The SQL changed during the run. The result is from the SQL before the change.";

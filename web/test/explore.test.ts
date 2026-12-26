@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GROUPS, grouped } from "../src/components/explore/relations.ts";
-import { csv, fragment, matches, sqlIn } from "../src/lib/explore.ts";
+import { csv, fragment, matches, outcome, sqlIn } from "../src/lib/explore.ts";
 import { loadQueries, PLACES, relations } from "../src/lib/queries.ts";
 
 test("a link gives back the SQL it was made from", () => {
@@ -46,4 +46,12 @@ test("every published table has one description, and each description has a tabl
 test("every published table has a row count", async () => {
   const { row_counts } = await loadQueries("explore");
   assert.deepEqual(row_counts!.rows.map((r) => r.table_name), await relations(PLACES.curated), 'Add the table to "row_counts" in src/queries/explore.sql.');
+});
+
+test("the line above a result says what the page left out", () => {
+  const size = { rows: 5, more: false, statements: 1 };
+  assert.equal(outcome(size, 200), "This browser ran the query. Rows: 5.");
+  assert.equal(outcome({ ...size, rows: 2537 }, 200), "This browser ran the query. Rows: 2,537. The table shows the first 200.");
+  assert.equal(outcome({ ...size, rows: 100_000, more: true }, 200), "This browser stopped the query at 100,000 rows. The query has more. The table shows the first 200.");
+  assert.equal(outcome({ ...size, statements: 2 }, 200), "This browser ran the query. Rows: 5. The SQL has 2 statements. The result is from the last one.");
 });

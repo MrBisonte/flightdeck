@@ -14,6 +14,66 @@ export async function publishView(query: Ask, name: string): Promise<void> {
   await query(`CREATE OR REPLACE VIEW "${name}" AS FROM read_parquet('${name}.parquet')`);
 }
 
+/** Cancel the work when `idleMs` pass without a call of the function it returns. */
+function watch(work: AbortController, idleMs: number): { alive: () => void; end: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const end = () => clearTimeout(timer);
+  const alive = () => {
+    end();
+    timer = setTimeout(() => work.abort(new Error(`Nothing arrived for ${Math.round(idleMs / 1000)} seconds, so the download stopped. Check the connection, and run the query again.`)), idleMs);
+  };
+  alive();
+  return { alive, end };
+}
+
+/**
+ * Download a file. There is no limit on the whole time, because a slow line can need
+ * minutes for the engine. The limit is on the time in which nothing arrives.
+ */
+export async function download(address: string, idleMs: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  signal.throwIfAborted();
+  const work = new AbortController();
+  const cancel = () => work.abort(signal.reason);
+  signal.addEventListener("abort", cancel);
+  const { alive, end } = watch(work, idleMs);
+  try {
+    const response = await fetch(address, { signal: work.signal });
+    const name = address.split("/").at(-1);
+    if (!response.ok) throw new Error(`${name} did not load (HTTP ${response.status}). Reload the page and run the query again.`);
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    const reader = response.body!.getReader();
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      alive();
+      parts.push(part.value);
+    }
+    return new Uint8Array(await new Blob(parts).arrayBuffer());
+  } finally {
+    end();
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+/** Fail when the promise has no answer in time. */
+export async function within<T>(ms: number, promise: Promise<T>, otherwise: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(otherwise)), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+/** What the tokenizer of DuckDB gives: where each token starts, in bytes. It skips comments. */
+export interface Tokens { offsets: number[] }
+
+/** The statements in a text. DuckDB found the tokens, so a semicolon in a string does not count. */
+export function statements(sql: string, { offsets }: Tokens): string[] {
+  const bytes = new TextEncoder().encode(sql);
+  const ends = [...offsets.filter((at) => bytes[at] === 0x3b), bytes.length];
+  return ends.flatMap((end, i) => {
+    const start = i === 0 ? 0 : ends[i - 1]! + 1;
+    const filled = offsets.some((at) => at >= start && at < end);
+    return filled ? [new TextDecoder().decode(bytes.subarray(start, end))] : [];
+  });
+}
+
 /** One column of an Arrow batch, as far as this file reads it. */
 export interface Column {
   type: { typeId: number; scale?: number; unit?: number; timezone?: string | null; listSize?: number; byteWidth?: number; children?: { name: string }[] | null };
