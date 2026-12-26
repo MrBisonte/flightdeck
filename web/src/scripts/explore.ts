@@ -1,4 +1,5 @@
 import { csv, fragment, matches, sqlIn } from "../lib/explore.ts";
+import type { Result } from "./duckdb.ts";
 
 const find = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
 
@@ -13,6 +14,8 @@ const save = find<HTMLButtonElement>("[data-csv]");
 
 /** The SQL of the last press, because the reader can edit while it runs. */
 let ran = "";
+/** Every row of the last result. The page draws only the first of them. */
+let last: Result = { columns: [], rows: [] };
 
 /** Put SQL in the editor. The reader decides whether to run it. */
 function open(sql: string, message: string): void {
@@ -36,22 +39,12 @@ async function copyLink(): Promise<void> {
   );
 }
 
-/** Run the SQL of the shown result again, because the page keeps only the rows it draws. */
-async function saveCsv(): Promise<void> {
-  save.disabled = true;
-  try {
-    const { runSql } = await import("./duckdb.ts");
-    const { columns, rows } = await runSql(ran);
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([csv(columns, rows)], { type: "text/csv" }));
-    link.download = "flightdeck.csv";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-  } catch (error) {
-    note.textContent = `The file was not saved. ${error instanceof Error ? error.message : String(error)}`;
-  } finally {
-    save.disabled = false;
-  }
+function saveCsv(): void {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([csv(last.columns, last.rows)], { type: "text/csv" }));
+  link.download = "flightdeck.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 function filterTables(filter: string): void {
@@ -73,6 +66,7 @@ run.addEventListener("click", () => {
   ran = editor.value;
   note.textContent = ran.trim() ? "" : "The editor is empty. Write SQL, or take a question below.";
 });
+result.addEventListener("rows", (event) => { last = (event as CustomEvent<Result>).detail; });
 new MutationObserver(() => {
   save.hidden = !result.querySelector("th");
   if (!save.hidden && ran !== editor.value) note.textContent = "The SQL changed during the run. The result is from the SQL before the change.";
@@ -85,7 +79,7 @@ editor.addEventListener("keydown", (event) => {
   run.click();
 });
 find("[data-copy]").addEventListener("click", () => void copyLink());
-save.addEventListener("click", () => void saveCsv());
+save.addEventListener("click", saveCsv);
 
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-open-sql]")) {
   button.hidden = false;

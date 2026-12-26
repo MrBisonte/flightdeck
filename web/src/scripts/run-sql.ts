@@ -1,5 +1,6 @@
 import { failure } from "../lib/failure.ts";
 import { raw, type Value } from "../lib/format.ts";
+import type { Result } from "./duckdb.ts";
 
 /** The most rows the page draws. The query itself has no limit. */
 const MAX_ROWS = 200;
@@ -53,6 +54,8 @@ async function run(box: HTMLElement, button: HTMLButtonElement): Promise<void> {
     const { columns, rows } = await runSql(sql);
     started = true;
     result.replaceChildren(table(columns, rows));
+    // For a page that does more with the rows than draw them.
+    result.dispatchEvent(new CustomEvent<Result>("rows", { detail: { columns, rows } }));
     const shown = rows.length > MAX_ROWS ? ` The table shows the first ${MAX_ROWS}.` : "";
     status.textContent = `This browser ran the query. Rows: ${rows.length}.${shown}`;
   } catch (error) {
