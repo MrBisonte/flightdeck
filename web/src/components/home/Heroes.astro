@@ -4,7 +4,7 @@ import type { Query } from "../../lib/queries.ts";
 import { LINKS, url } from "../../lib/site.ts";
 import Band from "../Band.astro";
 import Num from "../Num.astro";
-import Figure from "./Figure.astro";
+import Fighter from "../play/Fighter.astro";
 
 interface Props {
   heroes: Query;
@@ -16,7 +16,7 @@ const { heroes, total } = Astro.props;
   <p class="lede"><Num from={total} column="headline" /></p>
   <ul class="heroes">
     {heroes.rows.map((h, row) => <li>
-      <div class="stage"><Figure name={String(h.hero_key)} pose={h.played ? "standing" : "unseen"} scale={2} /></div>
+      <div class:list={["stage", { unseen: !h.played }]}><Fighter who={String(h.hero_key)} pose="portrait" scale={2} /></div>
       <h3><Num from={heroes} column="hero" row={row} /></h3>
       <p><Num from={heroes} column="runs_text" row={row} /></p>
       {h.best_text !== null && <p><Num from={heroes} column="best_text" row={row} /></p>}
@@ -38,6 +38,7 @@ const { heroes, total } = Astro.props;
   .heroes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 22px; }
   .heroes li { background: var(--panel); border: 2px solid var(--line); padding: 14px 10px 14px 14px; font-size: 16px; line-height: 1.4; min-width: 0; }
   .stage { height: 98px; display: flex; align-items: flex-end; overflow: hidden; }
+  .unseen { filter: brightness(0) invert(.42); }
   h3 { margin-top: 12px; font-size: 19px; }
   .doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 8px 44px; margin-top: 8px; }
   .doors p { margin-top: 10px; max-width: 52ch; }

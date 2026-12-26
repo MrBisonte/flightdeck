@@ -24,9 +24,8 @@ health AS (
     GROUP BY run_id
 )
 SELECT CAST(row_number() OVER (ORDER BY rank_by_kills, run_id) AS INTEGER) AS run_no,
-       coalesce(character_key, 'not recorded')                AS hero_key,
-       upper(left(coalesce(character_key, 'not recorded'), 1))
-         || replace(substr(coalesce(character_key, 'not recorded'), 2), '_', ' ') AS hero,
+       character_key                                          AS hero_key,
+       upper(left(character_key, 1)) || replace(substr(character_key, 2), '_', ' ') AS hero,
        kill_events                                            AS kills,
        kill_events || CASE kill_events WHEN 1 THEN ' kill' ELSE ' kills' END AS kills_text,
        most_hp,
@@ -141,17 +140,17 @@ track AS (
 ),
 fights AS (
     SELECT p.run_no, e.started_srv, e.boss_key, e.outcome,
-           upper(left(e.boss_key, 1)) || substr(replace(replace(e.boss_key, 'crowking', 'crow_king'), '_', ' '), 2) AS boss
+           replace(replace(e.boss_key, 'crowking', 'crow_king'), '_', ' ') AS boss
     FROM fact_boss_encounter e
     JOIN picked p USING (run_id)
 ),
 story AS (
     SELECT p.run_no, p.x_s, p.seq, p.moment, p.kills_so_far AS kills, p.hp, p.detail AS subject_key,
            CASE p.moment
-             WHEN 'stage change'  THEN 'Entered the ' || replace(coalesce(p.detail, 'next map'), '_', ' ')
-             WHEN 'boss defeated' THEN 'Defeated the ' || replace(replace(p.detail, 'crowking', 'crow_king'), '_', ' ')
-             ELSE 'Met the ' || replace(replace(p.detail, 'crowking', 'crow_king'), '_', ' ')
-           END AS story,
+             WHEN 'stage change'  THEN 'Entered the '
+             WHEN 'boss defeated' THEN 'Defeated the '
+             ELSE 'Met the '
+           END || replace(replace(coalesce(p.detail, 'next map'), 'crowking', 'crow_king'), '_', ' ') AS story,
            p.moment = 'boss met' AND coalesce(f.outcome = 'defeated', false) AS defeated_later
     FROM placed p
     LEFT JOIN fights f ON f.run_no = p.run_no AND f.started_srv = p.at_srv AND f.boss_key = p.detail
@@ -169,7 +168,7 @@ endings AS (
            any_value(k.killer)                  AS killer
     FROM placed p
     JOIN run_ends e USING (run_no)
-    LEFT JOIN (SELECT run_no, max(replace(replace(boss_key, 'crowking', 'crow_king'), '_', ' ')) AS killer
+    LEFT JOIN (SELECT run_no, max(boss) AS killer
                FROM fights WHERE outcome = 'died' GROUP BY run_no) k USING (run_no)
     GROUP BY p.run_no
 ),
@@ -227,9 +226,8 @@ WITH ranked AS (
     WHERE kills_per_min > 0
 )
 SELECT board, place,
-       coalesce(character_key, 'not recorded')  AS hero_key,
-       upper(left(coalesce(character_key, 'not recorded'), 1))
-         || replace(substr(coalesce(character_key, 'not recorded'), 2), '_', ' ') AS hero,
+       character_key AS hero_key,
+       upper(left(character_key, 1)) || replace(substr(character_key, 2), '_', ' ') AS hero,
        score_text,
        coalesce(round(100 * score / nullif(max(score) OVER (PARTITION BY board), 0), 1), 0) AS bar_pct,
        CASE board WHEN 'best rate' THEN CAST(round(sim_active_s) AS INTEGER) || ' s played'
@@ -242,7 +240,7 @@ ORDER BY board, place
 -- name: top_runs
 -- The ten runs with the most kills, with every figure of the three rankings.
 SELECT rank_by_kills AS place,
-       coalesce(replace(character_key, '_', ' '), 'not recorded') AS hero,
+       replace(character_key, '_', ' ') AS hero,
        strftime(epoch_ms(started_srv), '%-d %b %Y') AS day,
        kill_events, crow_kills, skeleton_kills, soldier_kills,
        kills_per_min, t_50_kills_s,
@@ -305,7 +303,7 @@ ORDER BY hero_key, slot_seq NULLS LAST, action_key <> 'any_ultimate', label
 
 -- name: action_notes
 -- What a count leaves out. Only the actions that have a note.
-SELECT coalesce(replace(character_key, '_', ' '), 'not recorded') AS hero, label AS action,
+SELECT replace(character_key, '_', ' ') AS hero, label AS action,
        coalesce(source_event, 'no event') AS counted_from, note
 FROM hero_actions
 WHERE note IS NOT NULL

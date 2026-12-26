@@ -7,7 +7,7 @@ import BigNumber from "../BigNumber.astro";
 import Num from "../Num.astro";
 import Sprite from "../Sprite.astro";
 import Sql from "../Sql.astro";
-import Figure from "./Figure.astro";
+import Fighter from "../play/Fighter.astro";
 import Marks from "./Marks.astro";
 
 interface Props {
@@ -63,7 +63,7 @@ const anyKills = kills.rows.length > 0;
       <p class="score"><Num from={bossTotal} column="headline" /></p>
       <ul class="bosses">
         {bosses.rows.map((b, row) => <li>
-          <span class="boss"><Figure name={String(b.boss_key)} pose="standing" /></span>
+          <span class="boss"><Fighter who={String(b.boss_key)} pose="portrait" /></span>
           <div>
             <p><b><Num from={bosses} column="boss" row={row} /></b> <Num from={bosses} column="result" row={row} /></p>
             <span class="bar" aria-hidden="true" style={`width:${b.fights_width_pct}%`}><i style={`width:${b.won_pct}%`} /></span>

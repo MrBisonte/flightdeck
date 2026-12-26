@@ -89,26 +89,19 @@ export const GROUPS: Group[] = [
     tables: {
       dim_map: "One map, with its description.",
       reference_history: "One version of the description of a hero, boss or map.",
-      app_state_history: "One version of a game state, and if it counts as play time.",
+      app_state_history: "One version of a game state, and if it is play or a pause.",
       contract_cap_history: "One version of a limit in the contract.",
       reference_governance: "One reference list: how many entries, and how many changes.",
     },
   },
 ];
 
-/** The tables of one heading. `row` says what a row is, when that is known. */
-export interface Listing {
-  id: string;
-  title: string;
-  tables: { name: string; row?: string }[];
-}
-
 /** Put each published table under its heading. A table with no description goes last. */
-export function grouped(published: string[]): Listing[] {
+export function grouped(published: string[]) {
   const known = new Set(GROUPS.flatMap((g) => Object.keys(g.tables)));
   const listed = GROUPS.map(({ id, title, tables }) => ({
     id, title, tables: Object.entries(tables).filter(([name]) => published.includes(name)).map(([name, row]) => ({ name, row })),
   }));
-  const rest = { id: "other", title: "Other tables", tables: published.filter((name) => !known.has(name)).map((name) => ({ name })) };
+  const rest = { id: "other", title: "Other tables", tables: published.filter((name) => !known.has(name)).map((name) => ({ name, row: undefined })) };
   return [...listed, rest].filter((g) => g.tables.length > 0);
 }

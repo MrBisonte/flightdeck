@@ -5,7 +5,7 @@ import { url } from "../../lib/site.ts";
 import Band from "../Band.astro";
 import Num from "../Num.astro";
 import Sql from "../Sql.astro";
-import Figure from "./Figure.astro";
+import Fighter from "../play/Fighter.astro";
 
 interface Props {
   runs: Query;
@@ -30,7 +30,7 @@ const anyRuns = Number(cell(total, "runs")) > 0;
     <tbody>
       {runs.rows.map((r, row) => <tr>
         <th scope="row"><div class="who">
-          <span class="stage"><Figure name={String(r.hero_key)} pose={r.died ? "down" : "standing"} /></span>
+          <span class="stage"><Fighter who={String(r.hero_key)} pose={r.died ? "beaten" : "portrait"} /></span>
           <span><b><Num from={runs} column="hero" row={row} /></b><small><Num from={runs} column="day" row={row} /></small></span>
         </div></th>
         <td class="kinds">

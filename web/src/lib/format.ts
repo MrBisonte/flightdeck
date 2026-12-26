@@ -28,9 +28,9 @@ export function plain(value: unknown, type: string): Value {
 
 /** One value of a query that a reader wrote: no thousands separator, because it can be a year or an id. */
 export function raw(value: Value): string {
-  if (typeof value !== "number" || Number.isInteger(value)) return typeof value === "number" ? String(value) : show(value);
+  if (typeof value !== "number") return show(value);
   // Ten digits hide the noise of a binary fraction, such as 0.30000000000000004.
-  return String(Number(value.toPrecision(10)));
+  return String(Number.isInteger(value) ? value : Number(value.toPrecision(10)));
 }
 
 /** What a reader sees for one value. A missing value reads "n/a". */

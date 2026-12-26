@@ -44,12 +44,9 @@ WITH wizard AS (
     FROM character_combat
     WHERE character_key = 'wizard'
 ),
-steps AS (
-    SELECT unnest([1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 100000]) AS step
-),
 scale AS (
     SELECT min(step) AS shots_per_mark
-    FROM steps CROSS JOIN wizard
+    FROM wizard, unnest([1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 100000]) AS u (step)
     WHERE shots <= 90 * step
 )
 SELECT shots,
@@ -81,12 +78,9 @@ WITH kinds AS (
     UNION ALL
     SELECT 3, 'soldier', coalesce(sum(soldier_kills), 0) FROM fact_run
 ),
-steps AS (
-    SELECT unnest([1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 100000]) AS step
-),
 scale AS (
     SELECT min(step) AS kills_per_mark
-    FROM steps CROSS JOIN (SELECT sum(kills) AS total FROM kinds)
+    FROM (SELECT sum(kills) AS total FROM kinds), unnest([1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 100000]) AS u (step)
     WHERE total <= 90 * step
 )
 SELECT victim,
@@ -143,7 +137,7 @@ FROM home_facts
 -- The 10 newest runs. "Played" is the time with the game clock running, so a
 -- pause does not count. A bar is a share of the best run in this list.
 WITH newest AS (
-    SELECT coalesce(character_key, 'not recorded') AS hero_key,
+    SELECT character_key AS hero_key,
            started_srv, run_id, outcome, sim_active_s,
            crow_kills, skeleton_kills, soldier_kills, kill_events
     FROM fact_run
