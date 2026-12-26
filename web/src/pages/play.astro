@@ -204,6 +204,7 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
   .key .boss { background: rgb(255 210 60 / .13); box-shadow: inset 0 3px var(--gold); }
   .key .pause { background: repeating-linear-gradient(135deg, rgb(185 175 149 / .38) 0 2px, transparent 2px 8px); }
   .key .tick { width: 2px; margin-inline: 8px 16px; background: var(--bone); }
+  .key b { margin-right: 8px; color: var(--bone-dim); }
   .small { font-size: 16px; margin-top: 18px; max-width: 80ch; }
   /* A browser without :has shows every run, one under the other. The query has five at most. */
   @supports selector(:has(*)) {
