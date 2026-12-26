@@ -74,8 +74,9 @@ def test_a_job_that_waits_for_another_computer_has_a_limit(job):
     assert JOBS[job]["timeout-minutes"] <= 30
 
 
-def test_the_preview_is_published_at_the_address_it_was_built_for():
-    """A page built for one base path has broken links under another one."""
-    (step,) = [s for s in JOBS["test"]["steps"] if "SITE_BASE" in s.get("env", {})]
-    published = step["env"]["SITE_BASE"].removeprefix("flightdeck/")
-    assert step["run"].rstrip().endswith(f"cp -r web/dist site/dist/{published}")
+def test_the_folder_that_the_build_writes_is_published():
+    steps = JOBS["test"]["steps"]
+    build = next(i for i, s in enumerate(steps) if "npm run build --prefix web" in s.get("run", ""))
+    upload = next(i for i, s in enumerate(steps) if "upload-pages-artifact" in s.get("uses", ""))
+    assert build < upload
+    assert steps[upload]["with"]["path"] == "web/dist"

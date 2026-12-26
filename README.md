@@ -124,7 +124,7 @@ that nothing explains.
 | `pipeline/` | The seven pipeline steps, in order |
 | `scripts/recordings.py` | Copies recordings from the game server, and deletes one by its code |
 | `scripts/` | The sanitizer, the schema comparison with the game, a credential scan, an STE doc check |
-| `site/` | The analytics site over the curated Parquet |
+| `web/` | The site over the curated Parquet |
 | `docs/architecture.md` | End to end, data flows, ownership |
 | `docs/hlad.md` | The relational model: objects, units, keys, runtime topology, worked records |
 | `docs/adr/` | One file per decision that would otherwise need re-arguing |
@@ -136,56 +136,35 @@ that nothing explains.
 
 ## The site
 
-The curated Parquet also feeds a static site, built with Observable Framework.
-Every number on a page is the result of a query, and the engineering view
-prints that query above its result. The site holds no query that the pipeline
-holds. It reads what `./demo.sh build`
-published, and nothing else.
-
-Run it locally:
-
-```bash
-npm install --prefix site && npm run dev --prefix site
-```
-
-The site build runs the pipeline. `src/data/curated.zip.sh` calls `demo.sh` and
-ships what it publishes, so the site cannot disagree with the pipeline about a
-number. That also means the build needs a POSIX shell. On Windows, open Git
-Bash rather than PowerShell, which has no `sh` for the loaders to use, and run
-this from the repository root:
-
-```bash
-./demo.sh build && npm run clean --prefix site && npm run build --prefix site
-```
-
-`npm run clean` empties the loader cache. Run it whenever the pipeline adds or
-renames a Parquet file, or the build fails with `Not found: <name>.parquet`.
-
-Pages today: Start here, Overview, Four clocks, The game, Players, Governance
-and Explore. Start here is the introduction. Overview is the dashboard. The
-game, Players and Governance all read the gold layer: one for play, one for the
-questions a player asks, one for lineage. Explore runs the reader's own SQL.
-
-DuckDB compiles to WebAssembly and runs inside the reader's tab, so Explore
-needs no server to answer a query. It declares every published table, lists
-their columns from `duckdb_columns()`, and runs whatever the reader types.
-[docs/adr/0001-query-the-warehouse-in-the-browser.md](docs/adr/0001-query-the-warehouse-in-the-browser.md)
-records the sizing that makes this work.
-
-[docs/adr/0002-version-the-reference-dimensions.md](docs/adr/0002-version-the-reference-dimensions.md)
-records why two dimensions keep their history and the other two do not.
-[docs/adr/0003-declare-valid-time-in-the-reference-files.md](docs/adr/0003-declare-valid-time-in-the-reference-files.md)
-records where the dates in that history come from.
-[docs/adr/0004-join-run-states-as-of.md](docs/adr/0004-join-run-states-as-of.md)
-records why run states keep a history too.
-
-Every page has two views, switched from the control in the top right.
-Engineering prints each query above its result. Dashboard hides the SQL and
-restyles the page for a reader who wants the answer. Neither view recomputes
-anything, so the two cannot disagree.
-
-The site is live at https://mrbisonte.github.io/flightdeck/. A push to `main`
+https://mrbisonte.github.io/flightdeck/ shows the curated Parquet. A push to `main`
 rebuilds it. A daily run at 05:00 UTC copies new recordings and rebuilds it too.
+
+| Page | Answers |
+|---|---|
+| Home | What is this, and what did it catch? |
+| Play | What happened in the runs, the fights and on the maps? |
+| Trust | Which records did it refuse, and what do the clocks and silences say? |
+| Tuning | How does each game version play? |
+| Explore | What does your own SQL say? It runs in the browser, with no server |
+
+Every number is the result of a query, and the page shows that query under the
+number. The build runs the queries and writes plain HTML, so a page is complete with
+JavaScript off.
+
+```bash
+./demo.sh build
+cd web && npm ci && npm run dev
+```
+
+[web/README.md](web/README.md) says how a page is built, and which rules a test enforces.
+
+| Decision | Reason |
+|---|---|
+| [ADR 0001](docs/adr/0001-query-the-warehouse-in-the-browser.md) | Why the reader's SQL runs in the browser |
+| [ADR 0002](docs/adr/0002-version-the-reference-dimensions.md) | Why two dimensions keep their history and the others do not |
+| [ADR 0003](docs/adr/0003-declare-valid-time-in-the-reference-files.md) | Where the dates in that history come from |
+| [ADR 0004](docs/adr/0004-join-run-states-as-of.md) | Why run states keep a history too |
+| [ADR 0005](docs/adr/0005-build-the-site-with-astro.md) | Why the build writes the numbers, and Astro replaced Observable Framework |
 
 ## Three rules this repository follows
 

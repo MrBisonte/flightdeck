@@ -16,8 +16,8 @@
 
 - Astro writes plain HTML files. A page is complete with JavaScript off.
 - A page names one query file. The build stops when a query fails.
-- The base path is `/flightdeck/`. `SITE_BASE` changes it.
-- `/sample` uses every shared part once. No page links to it.
+- The base path is `/flightdeck/`, from `src/lib/base.ts`.
+- `src/lib/moved.ts` lists the old addresses. Each one gets a small file that sends the reader on.
 
 ## Commands
 
@@ -28,9 +28,8 @@ Run `./demo.sh build` in the repository root first. Then, in `web/`:
 | `npm ci` | Installs the pinned packages |
 | `npm run dev` | Serves the site. Reload the page after a change to a query |
 | `npm run check` | Checks the types |
-| `npm test` | Builds the site under both base paths and checks it |
+| `npm test` | Builds the site and checks it |
 | `npm run build` | Writes `dist/` for `/flightdeck/` |
-| `SITE_BASE=flightdeck/next npm run build` | Writes `dist/` for `/flightdeck/next/` |
 
 ## Add or change a page
 
@@ -48,7 +47,7 @@ Rules that `npm test` enforces:
 | A number that is not data is inside an element with `data-fixed` | For example `<span data-fixed>5</span> pages` |
 | A query gives the same rows in DuckDB 2.0.1 and in the browser engine, DuckDB 1.4.3 | The reader can run it |
 | The first view is under 500 KB compressed and asks for no DuckDB file | The page opens fast on a phone |
-| A link or section address exists under both base paths | The preview has its own path |
+| A link, a section and an old address lead to something that exists | A reader keeps old links |
 
 Keep arithmetic in SQL. A page only shows a result.
 

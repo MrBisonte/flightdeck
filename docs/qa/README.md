@@ -8,7 +8,7 @@ and go stale the moment a page changes.
 |---|---|---|
 | `e2e-evidence.csv` | One row per relation, from the committed fixtures | `./demo.sh all` then `python scripts/qa_evidence.py` |
 | `e2e-evidence-live.csv` | The same rows, from one capture through `--live` | See "Both inputs" below |
-| `screenshots/` | Every page of the built site, full height, in both views. Not committed | See "Rebuilding the screenshots" |
+| `screenshots/` | Every page of the built site, full height. Not committed | See "Rebuilding the screenshots" |
 
 Each row carries the layer, the kind, the row count and the column list with
 types. It also carries a real sample row, plus the counts the Parquet and
@@ -47,7 +47,7 @@ replaces the warehouse the site reads:
 ```
 mkdir -p /tmp/livecheck && cd /tmp/livecheck
 cp -r <repo>/{pipeline,contracts,scripts,fixtures,tests,docs} . && cp <repo>/{demo.sh,README.md,docker-compose.yml} .
-mkdir -p site && cp -r <repo>/site/src site/
+mkdir -p web && cp <repo>/web/README.md web/
 mkdir -p warehouse captures && cp <repo>/fixtures/raw/session-2026-09-17*.jsonl captures/
 bash ./demo.sh --live captures all
 python scripts/qa_evidence.py --out docs/qa/e2e-evidence-live.csv --raw-glob 'warehouse/live/*.jsonl'
@@ -76,17 +76,12 @@ playbook decides that number and the telemetry does not.
 
 ## Rebuilding the screenshots
 
-The page results come from DuckDB compiled to WebAssembly, so a capture taken on
-the load event arrives before the first query answers. Chrome's `--screenshot`
-flag fires exactly then. A script drives these over the DevTools protocol
-instead, which waits for the rendered result count to settle.
+The numbers and the charts are in the HTML, so a capture on the load event is
+complete. The pages expect the path `/flightdeck/`, and `astro preview` serves them
+there:
 
 ```
-npm run build --prefix site
-python -m http.server --directory site/dist    # or serve dist under /flightdeck/
-chrome --headless=new --remote-debugging-port=9222 about:blank
+cd web && npm run build
+node node_modules/astro/bin/astro.mjs preview --port 4321
+chrome --headless=new --window-size=1280,900 --screenshot=home.png http://localhost:4321/flightdeck/
 ```
-
-Then drive `Page.navigate`, poll until the count of rendered tables, cards and
-charts stops rising, and call `Page.captureScreenshot` with
-`captureBeyondViewport`.

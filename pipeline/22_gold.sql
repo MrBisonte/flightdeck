@@ -178,8 +178,7 @@ ORDER BY cap_key, valid_from;
 
 -- reference_governance. One row per versioned dimension, plus a total row.
 --
--- The governance page shows these as cards, and a page may select and format
--- but may not aggregate. So the totals live here. GROUPING SETS gives the per
+-- A page may select and format but may not aggregate, so the totals live here. GROUPING SETS gives the per
 -- dimension rows and the total from one scan, which keeps the two from ever
 -- disagreeing.
 CREATE OR REPLACE VIEW reference_governance AS

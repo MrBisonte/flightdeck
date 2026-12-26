@@ -321,7 +321,7 @@ flowchart LR
   gold -->|25_publish| cparq[("warehouse/curated")]
   cparq ==>|30_load_postgres| pg[("postgres<br/>curated.*")]
   cparq -->|40_export| ph["OTLP, CloudEvents"]
-  cparq -->|site loader| web["site pages"]
+  cparq -->|web build| web["site pages"]
 ```
 
 Notation: [reading the diagrams](#reading-the-diagrams). Each label names the
@@ -338,7 +338,7 @@ code that moves the data. This table names the mechanism it uses.
 | gold to `warehouse/curated` | `COPY` to local disk, Parquet, ZSTD |
 | `warehouse/curated` to postgres | The DuckDB postgres extension, `ATTACH (TYPE POSTGRES)`, libpq over TCP 55432 |
 | `warehouse/curated` to the exporters | Python reads the Parquet and prints to stdout. No network call |
-| `warehouse/curated` to the site pages | The site loader copies the files into the static bundle at build time |
+| `warehouse/curated` to the site pages | The web build queries the files with the DuckDB CLI, writes the numbers into the HTML, and copies the files beside the pages |
 
 The postgres edge is the one conditional edge. `30_load_postgres.py` falls back
 to a local DuckDB file when Docker does not answer, and that fallback crosses

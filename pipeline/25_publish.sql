@@ -73,8 +73,8 @@ COPY (SELECT * FROM app_state_history)       TO 'warehouse/curated/app_state_his
 COPY (SELECT * FROM reference_history)       TO 'warehouse/curated/reference_history.parquet'       (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM reference_governance)    TO 'warehouse/curated/reference_governance.parquet'    (FORMAT PARQUET, COMPRESSION ZSTD);
 
--- Player-facing gold. run_pulse ships whole: it is the second grain replay the
--- Players page draws, and 897 rows is small enough to send. run_kill_events
+-- Player-facing gold. run_pulse ships whole, one row per second of a run, and is
+-- small enough to send. run_kill_events
 -- ships so a reader can rebuild every burst and streak below it rather than
 -- take the grouping on trust.
 COPY (SELECT * FROM run_pulse)               TO 'warehouse/curated/run_pulse.parquet'               (FORMAT PARQUET, COMPRESSION ZSTD);
@@ -86,7 +86,7 @@ COPY (SELECT * FROM kill_reconciliation)     TO 'warehouse/curated/kill_reconcil
 COPY (SELECT * FROM run_funnel)              TO 'warehouse/curated/run_funnel.parquet'              (FORMAT PARQUET, COMPRESSION ZSTD);
 COPY (SELECT * FROM character_combat)        TO 'warehouse/curated/character_combat.parquet'        (FORMAT PARQUET, COMPRESSION ZSTD);
 
--- What the pages of the new site read, one row per number they print. Each is a
+-- What the pages of the site read, one row per number they print. Each is a
 -- plain SELECT away from the page: the shares, the ranks and the totals are
 -- columns and rows here.
 COPY (SELECT * FROM home_facts)              TO 'warehouse/curated/home_facts.parquet'                    (FORMAT PARQUET, COMPRESSION ZSTD);
