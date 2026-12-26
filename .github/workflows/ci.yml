@@ -43,8 +43,10 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      # Only what scripts/recordings.py imports, because this job holds the two
+      # secrets. requirements.txt has the versions.
       - name: Install
-        run: pip install -r requirements.txt
+        run: pip install $(grep -E '^(duckdb|PyYAML)[=<>]' requirements.txt)
 
       # A missing secret or a server that does not answer fails this job, which
       # turns the run red. The next job still builds the site, from the recordings
@@ -73,6 +75,7 @@ jobs:
     # Without a status function here, a failed or skipped fetch would skip this job.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -199,6 +202,7 @@ jobs:
     # this job although the site is built and tested.
     if: ${{ !cancelled() && needs.test.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # GitHub Pages needs both. A free personal plan also needs the repository
     # to be public: until then this job fails and the test job still passes.
     permissions:
