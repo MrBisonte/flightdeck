@@ -1,3 +1,4 @@
+import { failure } from "../lib/failure.ts";
 import { show, type Value } from "../lib/format.ts";
 
 /** The most rows the page draws. The query itself has no limit. */
@@ -32,6 +33,8 @@ async function run(box: HTMLElement, button: HTMLButtonElement): Promise<void> {
   const status = box.querySelector<HTMLElement>("[role=status]")!;
   const result = box.querySelector<HTMLElement>(".result")!;
   const sql = source instanceof HTMLTextAreaElement ? source.value : source.textContent ?? "";
+  // A disabled button loses the focus of the keyboard, so the end of the run gives it back.
+  const hadFocus = document.activeElement === button;
   button.disabled = true;
   status.textContent = "DuckDB starts in this browser. The first run downloads about 9 MB.";
   try {
@@ -43,9 +46,10 @@ async function run(box: HTMLElement, button: HTMLButtonElement): Promise<void> {
     status.textContent = `This browser ran the query. Rows: ${rows.length}.${shown}`;
   } catch (error) {
     result.replaceChildren();
-    status.textContent = `The query failed.\n${error instanceof Error ? error.message : String(error)}`;
+    status.textContent = `The query failed.\n${failure(error instanceof Error ? error.message : String(error))}`;
   } finally {
     button.disabled = false;
+    if (hadFocus && document.activeElement === document.body) button.focus({ preventScroll: true });
   }
 }
 

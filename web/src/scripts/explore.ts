@@ -13,7 +13,6 @@ const save = find<HTMLButtonElement>("[data-csv]");
 
 /** The SQL of the last press, because the reader can edit while it runs. */
 let ran = "";
-let ranFromButton = false;
 
 /** Put SQL in the editor. The reader decides whether to run it. */
 function open(sql: string, message: string): void {
@@ -72,18 +71,12 @@ function filterTables(filter: string): void {
 
 run.addEventListener("click", () => {
   ran = editor.value;
-  ranFromButton = document.activeElement === run;
   note.textContent = ran.trim() ? "" : "The editor is empty. Write SQL, or take a question below.";
 });
 new MutationObserver(() => {
   save.hidden = !result.querySelector("th");
   if (!save.hidden && ran !== editor.value) note.textContent = "The SQL changed during the run. The result is from the SQL before the change.";
 }).observe(result, { childList: true });
-
-// The run disables the button, and a disabled button loses the focus of the keyboard.
-new MutationObserver(() => {
-  if (!run.disabled && ranFromButton && document.activeElement === document.body) run.focus({ preventScroll: true });
-}).observe(run, { attributeFilter: ["disabled"] });
 
 editor.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
