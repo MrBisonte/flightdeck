@@ -51,7 +51,15 @@ test("the opening counts named versions apart from recordings that name none", a
   assert.equal(await headline(old), "One group of recordings, so nothing to compare");
   assert.equal(await headline(old, version("no hello record", 2, 0)), "No recording names its version");
   assert.equal(await headline(old, version("1.0", 2, 1)), "1 version, and recordings that name none");
-  assert.equal(await headline(version("1.0", 1, 1), version("1.1", 2, 1)), "2 versions side by side");
+  assert.equal(await headline(version("1.0", 1, 1), version("1.1", 2, 1)), "2 versions");
+});
+
+test("errors without a published text are not one fault", async () => {
+  const fault = (what: string, times: number) => `SELECT 'a' AS build, 1 AS build_seq, 'error' AS incident, '${what}' AS what, NULL AS location, ${times} AS times, 1 AS page_loads`;
+  const headline = async (...rows: string[]) => (await over({ build_incidents: all(...rows) })).faults_headline!.rows[0]!.headline;
+  assert.equal(await headline(fault("Error: x", 2), fault("Error: y", 1)), "2 different faults, seen 3 times");
+  assert.equal(await headline(fault("Error: x", 2), fault("withheld", 5)), "1 known fault, and 5 errors with no published text");
+  assert.equal(await headline(fault("withheld", 1)), "1 error with no published text");
 });
 
 test("a sample is too few until it reaches the minimum", async () => {

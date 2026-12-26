@@ -41,7 +41,7 @@ const SECTIONS = [
     {one_run.rows.length > 0 && (
       <div class="example">
         <h3>The wrong clock gives the wrong score</h3>
-        <p class="lede">This is one real run of the <Num from={one_run} column="hero" />, the run where the two clocks differ most. The server clock goes on while the game is paused.</p>
+        <p class="lede">This is one real run of the <Num from={one_run} column="hero" />. The server clock goes on while the game is paused or its tab is in the background.</p>
         <Chart
           query={clock_lanes}
           title="One run on two clocks"
@@ -57,17 +57,17 @@ const SECTIONS = [
             <Num from={one_run} column="kills" /> kills in <Num from={one_run} column="game_minutes" digits={1} unit="min" /> of play.
           </Stat>
         </div>
-        <p class="lede">The pipeline counts the time between records that show the game in play. The rates in the published tables use that time.</p>
+        <p class="lede">The game sends its own clock with each record. The rates in the published tables use the time on that clock.</p>
         <Sql query={one_run} />
       </div>
     )}
 
     <div class="example">
       <h3>The browser clock is a claim, so the pipeline measures it</h3>
-      <p class="lede">The table shows how much later a record arrives than the browser says it left. A computer that sleeps can hold a record for hours. The server gets it when the computer wakes, and both clocks are right.</p>
+      <p class="lede">The table shows how far the two clocks are apart when a record arrives. A player can set a clock wrong. A computer that sleeps can hold a record for hours. The server gets it when the computer wakes, so then both clocks are right.</p>
       <DataTable
         query={skew}
-        caption="Server clock minus browser clock"
+        caption="Distance between the server clock and the browser clock"
         columns={[
           { key: "game_served_from", label: "Game opened from" },
           { key: "usual", label: "Usual" },
@@ -166,7 +166,7 @@ const SECTIONS = [
   <Band ground="plain" id="privacy" title="The public files hold the play, not the player">
     <p class="lede">The format has no field for a name, an email or an IP address. The copy from the game server then builds each record again, and keeps only what this list allows.</p>
     <Privacy />
-    <p class="lede dim">The first recordings are part of the source code. They went through another filter, which keeps the error messages.</p>
+    <p class="lede dim">This list is for the copies from the game server. The first recordings, made by the author, are part of the source code. They went through another filter. It keeps the error messages, and in one file the page load id and the page address.</p>
     <h3 class="delete">How a player has a recording deleted</h3>
     <ol class="steps">
       <li><b>The code</b> The notice in the game shows a code of eight characters.</li>
@@ -174,7 +174,7 @@ const SECTIONS = [
       <li><b>The delete</b> The recording leaves the public files. The code is blocked, so no later copy brings it back.</li>
       <li><b>The site</b> The next build shows the site without it. A build runs each day.</li>
     </ol>
-    <p class="lede">The code is not in the public files. They hold a tag that nobody can turn back into the code without a secret key. A copy that somebody downloaded before the delete is out of reach. <a href={source("docs/recordings.md")}>Read the full rules</a>.</p>
+    <p class="lede">The copy does not publish the code. It publishes a tag that nobody can turn back into the code without a secret key. A copy that somebody downloaded before the delete is out of reach. <a href={source("docs/recordings.md")}>Read the full rules</a>.</p>
   </Band>
 
   <Band ground="plain" id="method" title="The checks have checks">

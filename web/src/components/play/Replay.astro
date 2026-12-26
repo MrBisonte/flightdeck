@@ -64,7 +64,7 @@ const cursor = track.map((r) => ({ x: r.x_s, kills: r.kills, hp: r.hp, place: r.
       {story.map((m, i) => <li class={m.moment.replace(" ", "-")} style={`--at:${places[i]};--w:${wide[i]};--n:${narrow[i]}`} data-fixed>{i + 1}</li>)}
     </ol>
     <div class="scene">
-      {maps.map((m) => <div class:list={["ground", m.value]} style={span(m)}><span>{m.value.replaceAll("_", " ")}</span></div>)}
+      {maps.map((m) => <div class:list={["ground", m.value]} style={span(m)}><span data-fixed>{m.value.replaceAll("_", " ")}</span></div>)}
       {bosses.map((b) => (
         <div class:list={["stands", { crowded: crowded(at(b.from)) }]} style={`--at:${at(b.from)}`} data-from={b.from} data-to={b.to} hidden={b.to !== undefined}>
           <Fighter who={b.who} pose={b.pose} />

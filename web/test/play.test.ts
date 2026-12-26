@@ -72,6 +72,7 @@ async function replayOf(tables: Record<string, string>): Promise<Row[]> {
 
 const beat = (seq: number, from: number, to: number, phase: string, hp: number, kills: number) =>
   `('r', ${seq}, ${from}, ${to}, 'beat', NULL, NULL, ${from * 1000}, '${phase}', 'forest', ${hp}, ${kills})`;
+const moment = (seq: number, t: number, name: string, kills: number) => `('r', ${seq}, ${t}, ${t}, 'moment', '${name}', NULL, 0, 'play', 'forest', 9, ${kills})`;
 const tables = (outcome: string, rows: string[]) => ({
   run_scorecard: `SELECT 1 AS rank_by_kills, 'r' AS run_id, 'archer' AS character_key, '${outcome}' AS outcome`,
   fact_boss_encounter: "SELECT 'r' AS run_id, 0::BIGINT AS started_srv, 'crowking' AS boss_key, 'died' AS outcome LIMIT 0",
@@ -91,12 +92,43 @@ test("the replay cuts a long pause to 5 seconds and keeps only the rows where a 
 });
 
 test("kills of one tenth of a second are one row, and a death ends the run", async () => {
-  const moment = (seq: number, t: number, name: string, kills: number) => `('r', ${seq}, ${t}, ${t}, 'moment', '${name}', NULL, 0, 'play', 'forest', 9, ${kills})`;
   const rows = await replayOf(tables("died", [
     beat(1, 0, 1, "play", 9, 0), moment(2, 0.501, "kill", 1), moment(3, 0.503, "kill", 2), moment(4, 0.8, "death", 2),
   ]));
   assert.deepEqual(rows.map((r) => [r.row_kind, r.x_s, r.kills, r.kills_here]), [["track", 0, 0, 0], ["track", 0.5, 2, 2], ["moment", 0.8, 2, null]]);
   assert.equal(rows.at(-1)!.story, "Died in the forest");
+});
+
+test("a kill just after the death still lies inside the run", async () => {
+  const rows = await replayOf(tables("died", [
+    beat(1, 0, 1, "play", 9, 0), moment(2, 0.5, "death", 0), moment(3, 1.4, "kill", 1),
+  ]));
+  const end = rows.at(-1)!;
+  assert.deepEqual([end.story, end.x_s, end.kills], ["Died in the forest", 1.4, 1]);
+  assert.ok(rows.every((r) => Number(r.x_s) <= 1.4));
+});
+
+test("a map without a name reads as not recorded", async () => {
+  const rows = await replayOf(tables("left to menu", [beat(1, 0, 1, "play", 9, 0).replace("'forest'", "NULL")]));
+  assert.deepEqual([rows[0]!.map_key, rows[0]!.place], ["not recorded", "Not recorded"]);
+});
+
+test("a run of an hour has about 600 steps, and keeps every kill", async () => {
+  const long = tables("left to menu", [beat(1, 0, 3600, "boss", 9, 0)]);
+  // One beat a second and one kill a second, because a pause or a gap of an hour is cut to 5 s.
+  long.run_replay = `SELECT 'r' AS run_id, 2 * i + 1 AS seq, i AS t_s, i + 1 AS t_end_s, 'beat' AS row_kind, NULL::VARCHAR AS moment,
+      NULL::VARCHAR AS detail, i * 1000 AS at_srv, 'play' AS phase, 'forest' AS map_key, 9 AS hp, i AS kills_so_far FROM range(3000) t(i)
+    UNION ALL SELECT 'r', 2 * i + 2, i + 0.5, i + 0.5, 'moment', 'kill', 'crow', i * 1000 + 500, 'play', 'forest', 9, i + 1 FROM range(3000) t(i)`;
+  const rows = await replayOf(long);
+  assert.ok(rows.length <= 602, String(rows.length));
+  assert.equal(rows.reduce((sum, r) => sum + Number(r.kills_here ?? 0), 0), 3000);
+  assert.equal(rows.at(-1)!.kills, 3000);
+});
+
+test("two runs with the same rank keep one order in every engine", () => {
+  for (const [name, sql] of SQL) for (const [order] of sql.matchAll(/ORDER BY[^)\n]*rank_by_kills\b[^)\n]*/g)) {
+    assert.match(order, /rank_by_kills, run_id/, name);
+  }
 });
 
 test("every replay in the data ends on the kills of its run, and no row lies past the end", async () => {

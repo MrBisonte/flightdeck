@@ -29,17 +29,17 @@ before(async () => {
   await publish("refused_by_reason", `SELECT * FROM (VALUES
     ('srv_missing', 'landed', 2, 0.2), ('a_rule_of_tomorrow', 'landed', 1, 0.1)
   ) t (reason, relation, records, landed_pct)`);
-  await publish("clock_skew", `SELECT * FROM (VALUES ('local', 7200000::BIGINT), ('elsewhere', 1000)) t (origin_kind, skew_max_ms)`);
+  await publish("clock_skew", `SELECT * FROM (VALUES ('local', 3::BIGINT, 7200000::BIGINT), ('elsewhere', -10800000, 1000)) t (origin_kind, skew_min_ms, skew_max_ms)`);
   await publish("loss_accounting", "SELECT NULL::DOUBLE AS events_received, NULL::DOUBLE AS events_lost_by_id_gap");
   await publish("fetch_status", "SELECT NULL::TIMESTAMPTZ AS last_success_at, NULL::INTEGER AS recordings_copied, NULL::INTEGER AS recordings_refused");
   await publish("fact_run", "SELECT 'r' AS run_id, 'archer' AS character_key, 0 AS kill_events, 0.0 AS duration_s, 0.0 AS sim_active_s, 0::BIGINT AS started_srv WHERE false");
-  await publish("run_pulse", "SELECT 'r' AS run_id, 0::BIGINT AS srv, true AS is_run_state, 0.0 AS held_s WHERE false");
+  await publish("run_pulse", "SELECT 'r' AS run_id, 0::BIGINT AS srv, 0.0 AS played_s, 0.0 AS held_s WHERE false");
 });
 after(() => rm(curated, { recursive: true, force: true }));
 
 test("a silence has one cause, and an unknown tab state alone explains nothing", async () => {
   const { rows } = await run("silences");
-  assert.deepEqual(rows.map((r) => r.silences), [1, 2, 1, 2]);
+  assert.deepEqual(rows.map((r) => r.silences), [1, 1, 2, 2]);
   assert.deepEqual(rows[3], { cause: "No explanation", silences: 2, under_half_a_minute: 0, about_a_minute: 0, up_to_ten_minutes: 1, up_to_an_hour: 0, over_an_hour: 1 });
   for (const r of rows) {
     const cells = ["under_half_a_minute", "about_a_minute", "up_to_ten_minutes", "up_to_an_hour", "over_an_hour"].map((c) => Number(r[c]));
@@ -69,7 +69,7 @@ test("a refusal reason that the page does not know still gets a sentence", async
 test("a difference between two clocks has a unit that a person can read", async () => {
   const { rows } = await run("skew");
   assert.deepEqual(rows.map((r) => [r.game_served_from, r.usual, r.largest]),
-    [["A local test server", "10 ms", "2.0 hours"], ["An address that is not in the list", "1000 ms", "1.0 s"]]);
+    [["A local test server", "10 ms", "2.0 hours"], ["An address that is not in the list", "1.0 s", "3.0 hours"]]);
 });
 
 test("a build with no event, no run and no copy still answers", async () => {

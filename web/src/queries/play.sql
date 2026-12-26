@@ -11,19 +11,19 @@ SELECT runs,
 FROM game_summary
 
 -- name: replay_runs
--- The best run of each hero: the most kills, and rank_by_kills settles a tie.
+-- The best run of each hero: the most kills. rank_by_kills and then run_id settle a tie.
 -- The five best of those. run_no is the key of the query replay.
 WITH best_of_hero AS (
     SELECT rank_by_kills, run_id, character_key, kill_events, outcome, last_map, started_srv
     FROM run_scorecard
-    QUALIFY row_number() OVER (PARTITION BY character_key ORDER BY rank_by_kills) = 1
+    QUALIFY row_number() OVER (PARTITION BY character_key ORDER BY rank_by_kills, run_id) = 1
 ),
 health AS (
     SELECT run_id, max(hp) AS most_hp, max(hp) || ' health at most' AS hp_text
     FROM run_replay
     GROUP BY run_id
 )
-SELECT CAST(row_number() OVER (ORDER BY rank_by_kills) AS INTEGER) AS run_no,
+SELECT CAST(row_number() OVER (ORDER BY rank_by_kills, run_id) AS INTEGER) AS run_no,
        coalesce(character_key, 'not recorded')                AS hero_key,
        upper(left(coalesce(character_key, 'not recorded'), 1))
          || replace(substr(coalesce(character_key, 'not recorded'), 2), '_', ' ') AS hero,
@@ -42,25 +42,26 @@ SELECT CAST(row_number() OVER (ORDER BY rank_by_kills) AS INTEGER) AS run_no,
        strftime(epoch_ms(started_srv), '%-d %b %Y')           AS day
 FROM best_of_hero
 JOIN health USING (run_id)
-ORDER BY rank_by_kills
+ORDER BY rank_by_kills, run_id
 LIMIT 5
 
 -- name: replay
 -- The best run of each hero, as a drawing needs it. Three steps:
 --   1. A clock for the drawing. A pause, or one record that covers a gap, that is
 --      longer than 5 s counts as 5 s. Every other second counts in full.
---   2. Rows to a tenth of a second. Kills of the same tenth are one row.
+--   2. Rows to a tenth of a second. Kills of the same tenth are one row. A run over
+--      a minute long has 600 steps, so a long run does not make a heavy page.
 --   3. Only rows where a value changes. The lines are steps, so they lose nothing.
 -- A track row holds the values from x_s on. A moment row is one line of the story.
 WITH best_of_hero AS (
     SELECT rank_by_kills, run_id, outcome
     FROM run_scorecard
-    QUALIFY row_number() OVER (PARTITION BY character_key ORDER BY rank_by_kills) = 1
-    ORDER BY rank_by_kills
+    QUALIFY row_number() OVER (PARTITION BY character_key ORDER BY rank_by_kills, run_id) = 1
+    ORDER BY rank_by_kills, run_id
     LIMIT 5
 ),
 picked AS (
-    SELECT run_id, outcome, CAST(row_number() OVER (ORDER BY rank_by_kills) AS INTEGER) AS run_no
+    SELECT run_id, outcome, CAST(row_number() OVER (ORDER BY rank_by_kills, run_id) AS INTEGER) AS run_no
     FROM best_of_hero
 ),
 beats AS (
@@ -103,10 +104,20 @@ placed AS (
                              + greatest(t_s - beat_end_s, 0), 0)     AS x_s,
            coalesce(beat_x_s + (beat_end_s - beat_s) * coalesce(speed, 1), 0) AS beat_end_x_s,
            upper(left(map_key, 1)) || replace(substr(map_key, 2), '_', ' ') AS map
-    FROM under_beat
+    FROM (SELECT * REPLACE (coalesce(map_key, 'not recorded') AS map_key) FROM under_beat)
+),
+run_ends AS (
+    SELECT run_no,
+           -- A death ends the run, and a kill can land just after it. Any other ending
+           -- is the end of the last beat.
+           CASE WHEN bool_or(coalesce(moment, '') = 'death') THEN max(x_s) FILTER (WHERE row_kind = 'moment')
+                ELSE max(greatest(x_s, beat_end_x_s)) END AS x_s
+    FROM placed
+    GROUP BY run_no
 ),
 tenths AS (
-    SELECT run_no, CAST(round(x_s * 10) AS INTEGER) AS tenth,
+    SELECT run_no,
+           CAST(least(round(x_s * 10 / step) * step, last_tenth) AS INTEGER) AS tenth,
            arg_max(kills_so_far, seq) AS kills,
            arg_max(hp, seq)           AS hp,
            arg_max(phase, seq)        AS phase,
@@ -114,6 +125,8 @@ tenths AS (
            arg_max(map, seq)          AS map,
            count(*) FILTER (WHERE moment = 'kill') AS kills_here
     FROM placed
+    JOIN (SELECT run_no, round(x_s * 10) AS last_tenth, greatest(1, ceil(x_s * 10 / 600)) AS step
+          FROM run_ends) USING (run_no)
     GROUP BY run_no, tenth
 ),
 track AS (
@@ -128,16 +141,16 @@ track AS (
 ),
 fights AS (
     SELECT p.run_no, e.started_srv, e.boss_key, e.outcome,
-           upper(left(e.boss_key, 1)) || replace(substr(e.boss_key, 2), '_', ' ') AS boss
+           upper(left(e.boss_key, 1)) || substr(replace(replace(e.boss_key, 'crowking', 'crow_king'), '_', ' '), 2) AS boss
     FROM fact_boss_encounter e
     JOIN picked p USING (run_id)
 ),
 story AS (
     SELECT p.run_no, p.x_s, p.seq, p.moment, p.kills_so_far AS kills, p.hp, p.detail AS subject_key,
            CASE p.moment
-             WHEN 'stage change'  THEN 'Entered the ' || replace(p.detail, '_', ' ')
-             WHEN 'boss defeated' THEN 'Defeated the ' || replace(p.detail, '_', ' ')
-             ELSE 'Met the ' || replace(p.detail, '_', ' ')
+             WHEN 'stage change'  THEN 'Entered the ' || replace(coalesce(p.detail, 'next map'), '_', ' ')
+             WHEN 'boss defeated' THEN 'Defeated the ' || replace(replace(p.detail, 'crowking', 'crow_king'), '_', ' ')
+             ELSE 'Met the ' || replace(replace(p.detail, 'crowking', 'crow_king'), '_', ' ')
            END AS story,
            p.moment = 'boss met' AND coalesce(f.outcome = 'defeated', false) AS defeated_later
     FROM placed p
@@ -147,8 +160,7 @@ story AS (
 ),
 endings AS (
     SELECT p.run_no,
-           -- A death ends the run. Any other ending is the end of the last beat.
-           coalesce(max(p.x_s) FILTER (WHERE p.moment = 'death'), max(greatest(p.x_s, p.beat_end_x_s))) AS x_s,
+           any_value(e.x_s)                     AS x_s,
            max(p.seq) + 1                       AS seq,
            arg_max(p.kills_so_far, p.seq)       AS kills,
            arg_max(p.hp, p.seq)                 AS hp,
@@ -156,7 +168,8 @@ endings AS (
            arg_max(replace(p.map_key, '_', ' '), p.seq) AS last_map,
            any_value(k.killer)                  AS killer
     FROM placed p
-    LEFT JOIN (SELECT run_no, max(replace(boss_key, '_', ' ')) AS killer
+    JOIN run_ends e USING (run_no)
+    LEFT JOIN (SELECT run_no, max(replace(replace(boss_key, 'crowking', 'crow_king'), '_', ' ')) AS killer
                FROM fights WHERE outcome = 'died' GROUP BY run_no) k USING (run_no)
     GROUP BY p.run_no
 ),
@@ -237,7 +250,7 @@ SELECT rank_by_kills AS place,
        replace(last_map, '_', ' ') AS last_map,
        CASE outcome WHEN 'unresolved, page load ended first' THEN 'page closed' ELSE outcome END AS ending
 FROM run_scorecard
-ORDER BY rank_by_kills
+ORDER BY rank_by_kills, run_id
 LIMIT 10
 
 -- name: hero_count
@@ -313,7 +326,7 @@ WHERE f.step = 'fought the boss'
 -- Every documented boss, and any other the log names. The 12 with the most fights.
 -- Seconds are time with the game clock running.
 SELECT boss_key,
-       upper(left(boss_key, 1)) || replace(substr(boss_key, 2), '_', ' ') AS boss,
+       upper(left(boss_key, 1)) || substr(replace(replace(boss_key, 'crowking', 'crow_king'), '_', ' '), 2) AS boss,
        CASE WHEN in_contract THEN description ELSE 'not in the contract' END AS about,
        encounters,
        CASE encounters WHEN 0 THEN 'Nobody met it yet'

@@ -35,7 +35,7 @@ SELECT groups,
          WHEN versions = 0 THEN 'No recording names its version'
          WHEN versions = 1 THEN '1 version, and recordings that name none'
          WHEN versions < groups THEN versions || ' versions, and recordings that name none'
-         ELSE versions || ' versions side by side'
+         ELSE versions || ' versions'
        END AS headline
 FROM counted
 
@@ -105,6 +105,7 @@ SELECT character_key AS hero,
 FROM build_hero_balance, rule
 WHERE build = 'every build'
 ORDER BY runs DESC, hero
+LIMIT 20 -- a log can hold any name, and a page has a weight limit
 
 -- name: heroes_headline
 WITH rule AS (
@@ -163,6 +164,7 @@ SELECT character_key AS hero,
        CASE WHEN fights = 0 THEN 'none' WHEN fights < min_fights THEN 'too few' ELSE 'enough' END AS fight_sample
 FROM pairs, rule
 ORDER BY all_runs DESC, hero, build_seq
+LIMIT 80
 
 -- name: bosses
 WITH rule AS (
@@ -176,7 +178,7 @@ finished AS (
     WHERE outcome <> 'unresolved'
     GROUP BY boss_key
 )
-SELECT replace(b.boss_key, '_', ' ') AS boss,
+SELECT replace(replace(b.boss_key, 'crowking', 'crow_king'), '_', ' ') AS boss,
        CASE WHEN b.in_contract THEN b.description ELSE 'not in the contract' END AS about,
        b.encounters AS fights,
        CASE WHEN b.encounters = 0 THEN 'none' WHEN b.encounters < min_fights THEN 'too few' ELSE 'enough' END AS fight_sample,
@@ -198,6 +200,7 @@ FROM boss_encounters_by_kind b
 CROSS JOIN rule
 LEFT JOIN finished f USING (boss_key)
 ORDER BY b.encounters DESC, boss
+LIMIT 20
 
 -- name: bosses_headline
 WITH counted AS (
@@ -212,7 +215,7 @@ FROM counted
 
 -- name: fight_lengths
 WITH finished AS (
-    SELECT replace(boss_key, '_', ' ') AS boss, sim_active_s, encounter_id,
+    SELECT replace(replace(boss_key, 'crowking', 'crow_king'), '_', ' ') AS boss, sim_active_s, encounter_id,
            CASE outcome WHEN 'defeated' THEN 'hero' ELSE 'boss' END AS winner,
            count(*) OVER (PARTITION BY boss_key) AS fights,
            row_number() OVER (PARTITION BY boss_key ORDER BY started_srv DESC, encounter_id) AS newest_first
@@ -238,10 +241,14 @@ SELECT boss, from_s, to_s, winner,
        row_number() OVER (PARTITION BY boss, from_s ORDER BY winner DESC, encounter_id) AS place
 FROM stepped
 ORDER BY fights DESC, boss, from_s, place
+LIMIT 400
 
 -- name: faults_headline
 WITH faults AS (
-    SELECT count(DISTINCT (incident, what, location)) AS kinds, coalesce(sum(times), 0) AS times
+    -- An error with withheld text can be any error, so it is not a kind of its own.
+    SELECT count(DISTINCT (incident, what, location)) FILTER (WHERE what <> 'withheld') AS kinds,
+           coalesce(sum(times) FILTER (WHERE what = 'withheld'), 0) AS unnamed,
+           coalesce(sum(times), 0) AS times
     FROM build_incidents
 ),
 newest AS (
@@ -252,9 +259,13 @@ newest AS (
     LIMIT 1
 )
 SELECT kinds,
-       CASE kinds WHEN 0 THEN 'No error and no alarm'
-         ELSE kinds || CASE kinds WHEN 1 THEN ' fault' ELSE ' different faults' END
+       CASE
+         WHEN times = 0 THEN 'No error and no alarm'
+         WHEN unnamed = 0 THEN kinds || CASE kinds WHEN 1 THEN ' fault' ELSE ' different faults' END
               || ', seen ' || CASE times WHEN 1 THEN 'once' ELSE times || ' times' END
+         WHEN kinds = 0 THEN unnamed || CASE unnamed WHEN 1 THEN ' error' ELSE ' errors' END || ' with no published text'
+         ELSE kinds || CASE kinds WHEN 1 THEN ' known fault' ELSE ' known faults' END
+              || ', and ' || unnamed || CASE unnamed WHEN 1 THEN ' error' ELSE ' errors' END || ' with no published text'
        END AS headline,
        build AS newest,
        errors || CASE errors WHEN 1 THEN ' error' ELSE ' errors' END AS errors_text,

@@ -92,7 +92,7 @@ const drawLengths: Draw = (size) => ({
     {groups > 1 && (
       <RateTable
         query={versions}
-        caption="Versions in order of their first recording"
+        caption="The newest versions, in order of their first recording"
         name={{ key: "build", label: "Version", note: "first_seen" }}
         columns={[{ ...RUNS, note: "minutes_text" }, KILLS, DEATHS, WINS, { key: "errors", label: "Errors", note: "alarms_text" }]}
       />
