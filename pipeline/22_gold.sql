@@ -453,7 +453,7 @@ SELECT r.run_id,
        -- The character and mode a run opens with. Both are stable for the whole
        -- run in the fixtures, and a test pins that. arg_min is deterministic
        -- where any_value is not, so a re-run cannot quietly pick differently.
-       arg_min(r.character_key, r.srv)                         AS character_key,
+       coalesce(arg_min(r.character_key, r.srv), 'not recorded') AS character_key,
        arg_min(r.mode_key, r.srv)                              AS mode_key,
        -- map is NOT a run attribute. One fixture run walks castle, maze and
        -- forest as it progresses stages, so a single map column would report

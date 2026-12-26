@@ -165,14 +165,14 @@ joins each gap to the tab visibility at that moment.
 | Cause | Gaps | Longest |
 |---|---|---|
 | Background tab. The browser slowed the timer | 20 | 60.0s |
-| Tab hidden, another length. A machine that sleeps gives the longest | 4 | 17364.8s |
-| Between two page loads | 1 | 472.2s |
+| Tab hidden, another length. A machine that sleeps gives the longest | 2 | 17364.8s |
+| Between two page loads | 3 | 3552.9s |
 | **Tab visible. Throttling does not explain it** | **0** | |
 
 ```
    20 gaps of ~60s while hidden   ->  normal browser behaviour
-    4 other gaps while hidden     ->  a slow timer, or the machine slept
-    1 gap of 472s to a new hello  ->  one page ended, another opened
+    2 other gaps while hidden     ->  a slow timer, or the machine slept
+    3 gaps up to a new hello      ->  one page ended, another opened
     0 gaps while VISIBLE          ->  investigate each one
 ```
 
