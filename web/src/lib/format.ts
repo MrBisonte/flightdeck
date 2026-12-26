@@ -9,21 +9,43 @@ export interface NumberFormat {
   unit?: string;
 }
 
-/**
- * One value of an Arrow column, a date or a timestamp as DuckDB prints it. Arrow gives
- * both as milliseconds. type is the name of the Arrow type of the column.
- */
-export function plain(value: unknown, type: string): Value {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "number" && /^(Timestamp|Date)/.test(type)) {
-    const moment = new Date(value);
-    if (Number.isNaN(moment.getTime())) return "out of range";
-    const text = moment.toISOString().replace("T", " ").replace("Z", "");
-    return type.startsWith("Date") ? text.slice(0, -13) : text.replace(/\.?0+$/, "");
-  }
-  if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "bigint") return Number(value);
-  return String(value);
+const two = (n: number | bigint): string => String(n).padStart(2, "0");
+
+/** A date as DuckDB prints it, from the days since 1970. */
+export function dateText(days: number): string {
+  if (Math.abs(days) === 2 ** 31 - 1) return days > 0 ? "infinity" : "-infinity";
+  const moment = new Date(days * 864e5);
+  // DuckDB has dates that JavaScript does not have.
+  if (Number.isNaN(moment.getTime())) return "out of range";
+  const year = moment.getUTCFullYear();
+  const text = `${String(year > 0 ? year : 1 - year).padStart(4, "0")}-${two(moment.getUTCMonth() + 1)}-${two(moment.getUTCDate())}`;
+  return year > 0 ? text : `${text} (BC)`;
+}
+
+/** A time as DuckDB prints it. An interval can have more than 24 hours. `perSecond` is a power of ten. */
+export function clockText(units: bigint, perSecond: bigint): string {
+  const seconds = units / perSecond;
+  const fraction = String(perSecond + (units % perSecond)).slice(1).replace(/0+$/, "");
+  return `${two(seconds / 3600n)}:${two((seconds / 60n) % 60n)}:${two(seconds % 60n)}${fraction && `.${fraction}`}`;
+}
+
+/** A timestamp as DuckDB prints it, from the units since 1970. */
+export function momentText(units: bigint, perSecond: bigint): string {
+  if (units === 2n ** 63n - 1n) return "infinity";
+  if (units === 1n - 2n ** 63n) return "-infinity";
+  const day = 86_400n * perSecond;
+  const within = ((units % day) + day) % day;
+  const date = dateText(Number((units - within) / day));
+  return date === "out of range" ? date : `${date} ${clockText(within, perSecond)}`;
+}
+
+/** An interval as DuckDB prints it, for example "1 year 2 months 3 days 01:02:03.5". */
+export function intervalText(months: number, days: number, microseconds: bigint): string {
+  const named = ([count, name]: [number, string]) => (count === 0 ? [] : [`${count} ${name}${Math.abs(count) === 1 ? "" : "s"}`]);
+  const parts = ([[Math.trunc(months / 12), "year"], [months % 12, "month"], [days, "day"]] as [number, string][]).flatMap(named);
+  const clock = clockText(microseconds < 0n ? -microseconds : microseconds, 1_000_000n);
+  if (microseconds !== 0n || parts.length === 0) parts.push(microseconds < 0n ? `-${clock}` : clock);
+  return parts.join(" ");
 }
 
 /** One value of a query that a reader wrote: no thousands separator, because it can be a year or an id. */

@@ -12,6 +12,27 @@ export function sqlIn(hash: string): string | undefined {
   return sql?.trim() ? sql : undefined;
 }
 
+/** The size of a result. */
+export interface Size {
+  /** The rows the page has. */
+  rows: number;
+  /** The query has more rows than the page took. */
+  more: boolean;
+  /** The statements in the SQL. The result is from the last one. */
+  statements: number;
+}
+
+const count = (n: number): string => n.toLocaleString("en-GB");
+
+/** The line above a result. The table under it draws at most `drawn` rows. */
+export function outcome({ rows, more, statements }: Size, drawn: number): string {
+  return [
+    more ? `This browser stopped the query at ${count(rows)} rows. The query has more.` : `This browser ran the query. Rows: ${count(rows)}.`,
+    statements > 1 ? `The SQL has ${statements} statements. The result is from the last one.` : "",
+    rows > drawn ? `The table shows the first ${count(drawn)}.` : "",
+  ].filter(Boolean).join(" ");
+}
+
 function field(value: Value): string {
   if (value === null) return "";
   const text = String(value);
