@@ -246,7 +246,7 @@ def test_an_unknown_state_that_moves_the_clock_is_play(warehouse_of):
     recording.beat(state="gameover")
     con = warehouse_of(recording)
     assert [pulses for _, pulses in runs(con)] == [4]
-    assert con.execute("SELECT outcome, sim_active_s FROM fact_run").fetchone() == ("died", 4.0)
+    assert con.execute("SELECT outcome, sim_active_s FROM fact_run").fetchone() == ("died", 2.0)
 
 
 def test_an_unknown_screen_outside_a_run_opens_no_run(warehouse_of):

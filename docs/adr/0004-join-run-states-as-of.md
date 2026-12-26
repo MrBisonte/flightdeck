@@ -4,6 +4,7 @@
 |---|---|
 | Status | Accepted |
 | Date | 2026-10-02 |
+| Amended | 2026-12-26. `fact_run.sim_active_s` sums what the clock of the game gained, `run_pulse.played_s`. `is_run_state` still separates play from a pause in `run_replay`, and it decides the play time of a pulse without a clock. The as-of join is unchanged. DEF-29 in the [defect log](../defect-log.md) |
 | Supersedes | ADR 0002 and ADR 0003, where each keeps `dim_app_state` at Type 1 |
 | Relates to | `docs/hlad.md` section 4.3, `pipeline/22_gold.sql` |
 

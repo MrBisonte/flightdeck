@@ -28,7 +28,7 @@ def stages(con) -> list[tuple]:
 
 def test_each_map_of_a_run_is_a_stage(warehouse_of):
     assert stages(warehouse_of(campaign())) == [
-        (1, "forest", 3.0, 3.0, 2, 0, 2, 1, 1, "moved on"),
+        (1, "forest", 3.0, 2.0, 2, 0, 2, 1, 1, "moved on"),
         (2, "castle", 2.0, 2.0, 0, 2, 2, 0, 0, "died")]
 
 

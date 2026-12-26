@@ -14,9 +14,10 @@
 --
 -- 2. The reference data decides what a run is, not this file. app_states.csv
 --    carries two flags. `in_run` says the state occurs while a run is in
---    progress. `is_run_state` says the simulation clock advances. They differ:
---    `talents` and `stage_intro` sit inside a run with the clock stopped, so
---    wall time and play time are different numbers and both are published. A
+--    progress. `is_run_state` says the simulation clock can advance. They
+--    differ: `talents` and `stage_intro` sit inside a run with the clock
+--    stopped, so wall time and play time are different numbers and both are
+--    published. Play time comes from the clock itself, see run_pulse. A
 --    state the file does not list is placed by its clock and its neighbours,
 --    see run_pulse, and unknown_values names it.
 --
@@ -30,9 +31,9 @@
 -- A dimension whose value decided something keeps its history. A quarantine
 -- decision taken under events_per_beat = 400 cannot be reproduced once that
 -- number moves, and a run labelled "archer, fast glass cannon" cannot be read
--- back once the playbook rewrites that line. A run's play time is the sum of
--- the pulses whose state advances the clock, so reclassifying a state would
--- rewrite every past run. Those are Type 2.
+-- back once the playbook rewrites that line. The flags of a state decide what is
+-- play and what is a pause, so reclassifying a state would rewrite every past
+-- run. Those are Type 2.
 --
 -- modes have no dimension table. Nothing published names a mode, and ref_modes
 -- already serves the contract check.
@@ -50,10 +51,11 @@
 --------------------------------------------------------------------------------
 -- dim_app_state. Type 2, and the one dimension a fact joins as-of.
 --
--- is_run_state is arithmetic, not description: fact_run.sim_active_s sums the
--- pulses it flags. run_pulse below joins the version in force when each pulse
--- arrived, so a state reclassified from a later date changes the runs after
--- that date and leaves every earlier run as it was.
+-- is_run_state decides something, so it is not a description. run_replay draws
+-- play and pause from it, and run_pulse counts play time from it when a pulse has
+-- no clock. run_pulse joins the version in force when each pulse arrived, so a
+-- state reclassified from a later date changes the runs after that date and
+-- leaves every earlier run as it was.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE TABLE dim_app_state AS
 SELECT state AS state_key,
@@ -267,6 +269,12 @@ FROM dated;
 -- The cast to INTEGER is not cosmetic. A window sum returns HUGEINT, and a
 -- HUGEINT lands as DOUBLE in Parquet, so every consumer downstream would have
 -- to cast it back.
+--
+-- Two times per pulse, both up to the next pulse of the same page load. held_s is
+-- the wall time. played_s is what the simulation clock of the game gained. In a
+-- background tab the game stops its clock and the state stays `playing`, so the
+-- state alone would count minutes in which nobody played. Every play time in this
+-- layer sums played_s.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE TABLE run_pulse AS
 WITH known AS (
@@ -325,7 +333,8 @@ labelled AS (
            lag(p.in_run) OVER w                           AS prev_in_run,
            -- The wall time this pulse covers, measured to the next pulse in the
            -- same page load. The last pulse of a page load covers nothing.
-           coalesce(lead(p.srv) OVER w - p.srv, 0) / 1000.0 AS held_s
+           coalesce(lead(p.srv) OVER w - p.srv, 0) / 1000.0 AS held_s,
+           lead(p.t) OVER w - p.t                         AS clock_gained_s
     FROM settled p
     WINDOW w AS (PARTITION BY p.session_id, p.page_load_seq ORDER BY p.srv, p.record_id)
 ),
@@ -345,7 +354,14 @@ SELECT session_id || '#' || page_load_seq || '/' || run_seq AS run_id,
        -- before. Only a retry opens a run on his entrance.
        kills - CASE WHEN first_value(state) OVER opening = 'boss_entrance'
                     THEN first_value(kills) OVER opening ELSE 0 END AS kills,
-       hp, in_run, is_run_state, held_s
+       hp, in_run, is_run_state, held_s,
+       -- A new run puts the clock back, which is no play time. The clock cannot
+       -- outrun the wall time by more than the second between two beats. A pulse
+       -- without a clock falls back to what its state says.
+       CAST(CASE WHEN clock_gained_s IS NOT NULL
+                 THEN least(greatest(clock_gained_s, 0), held_s + 1)
+                 WHEN is_run_state THEN held_s
+                 ELSE 0 END AS DOUBLE) AS played_s
 FROM numbered
 WHERE in_run AND run_seq >= 1
 WINDOW opening AS (PARTITION BY session_id, page_load_seq, run_seq ORDER BY srv, record_id);
@@ -465,7 +481,7 @@ SELECT r.run_id,
        min(r.srv)                                              AS started_srv,
        max(r.srv)                                              AS ended_srv,
        round((max(r.srv) - min(r.srv)) / 1000.0, 1)            AS duration_s,
-       round(sum(CASE WHEN r.is_run_state THEN r.held_s ELSE 0 END), 1) AS sim_active_s,
+       round(sum(r.played_s), 1)                               AS sim_active_s,
        -- kills is the HUD counter, which the game writes onto every pulse. It
        -- counts crows only: the game keeps skeletons and soldiers in counters it
        -- does not send. So crow_kills is the same fact from the event ring, and
@@ -529,7 +545,7 @@ bounds AS (
            min(srv)                                     AS started_srv,
            max(srv)                                     AS ended_srv,
            round((max(srv) - min(srv)) / 1000.0, 1)     AS duration_s,
-           round(sum(CASE WHEN is_run_state THEN held_s ELSE 0 END), 1) AS sim_active_s,
+           round(sum(played_s), 1)                      AS sim_active_s,
            max(kills) - min(kills)                      AS kills_during,
            min(hp)                                      AS hp_min
     FROM blocked GROUP BY run_id, encounter_seq
@@ -606,7 +622,7 @@ JOIN fact_run r USING (run_id);
 --------------------------------------------------------------------------------
 CREATE OR REPLACE TABLE fact_stage AS
 WITH stepped AS (
-    SELECT run_id, session_id, page_load_seq, character_key, map, srv, is_run_state, held_s,
+    SELECT run_id, session_id, page_load_seq, character_key, map, srv, played_s,
            CASE WHEN row_number() OVER w = 1 OR map IS DISTINCT FROM lag(map) OVER w
                 THEN 1 ELSE 0 END AS opens
     FROM run_pulse
@@ -626,7 +642,7 @@ stretches AS (
            arg_min(character_key, srv) AS character_key,
            min(srv)                    AS started_srv,
            max(srv)                    AS last_srv,
-           sum(CASE WHEN is_run_state THEN held_s ELSE 0 END) AS sim_active_s
+           sum(played_s)               AS sim_active_s
     FROM numbered GROUP BY run_id, stage_seq
 ),
 -- takes_from and takes_until reach past the run on both sides, because the first

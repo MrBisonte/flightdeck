@@ -113,7 +113,7 @@ display(Inputs.table(history, {rows: 16, format: {valid_from: utc}, width: WIDTH
 ```
 
 A run state carries two flags rather than a description, so it keeps its own
-table. `is_run_state` decides which pulses count as play time, and every run
+table. `is_run_state` decides which pulses are play and which are a pause, and every run
 reads the version in force while it ran. A state reclassified tomorrow
 changes the runs after tomorrow and no run before it.
 

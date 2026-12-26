@@ -458,7 +458,7 @@ decide something that a reader may later need to reproduce?
 | `dim_boss` | 2 | Same argument. An encounter carries the boss description of its day |
 | `dim_map` | 2 | Same argument. A run names the maps it visited |
 | `dim_contract_cap` | 2 | A record sits in quarantine because a cap said so. Move the cap and the decision stops being reproducible |
-| `dim_app_state` | 2 | `is_run_state` decides which pulses count as play time. `run_pulse` joins the version in force when each pulse arrived, so a reclassification changes only the runs after it |
+| `dim_app_state` | 2 | `is_run_state` decides which pulses are play and which are a pause. `run_pulse` joins the version in force when each pulse arrived, so a reclassification changes only the runs after it |
 
 `dim_character`, `dim_boss` and `dim_map` share one table, `dim_member`, because
 each holds a key and a description. The dimension name is a column. Each keeps its own
@@ -489,8 +489,8 @@ tree. It pins a changed description, a withdrawn member, a new member, and an
 untouched member that stays at one row.
 
 The same module reclassifies `talents` twice. Dated after the last fact, the
-change moves no run's play time. Dated before the first fact, it raises play
-time for the runs that spent time in `talents`.
+change moves no run. Dated before the first fact, it turns the time in `talents`
+from a pause into play.
 `tests/test_gold.py` finds exactly one version in force for every run and every
 boss encounter.
 
