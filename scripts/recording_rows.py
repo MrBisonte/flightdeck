@@ -240,8 +240,8 @@ class Rebuild:
         self._names = names
         #: The fields whose rule depends on another field of the same object.
         self._event_rules = {"events.message": self._message, "events.data": self._event_data}
-        #: The lists, each with what it does to its items and how many it keeps.
-        self._list_rules = {"events": (self._items, most_events()),
+        #: The lists, each with the rule that builds it again and how many items it keeps.
+        self._list_rules = {"events": (self._in_order, most_events()),
                             "blockers.heldKeys": (self._one_of_each, MAX_HELD_KEYS)}
 
     def _listed(self, value: str, kind: str) -> str:
@@ -315,25 +315,24 @@ class Rebuild:
                 f"lambda {item}: struct_pack(k := {item}.key, v := {clean})))")
 
     @staticmethod
-    def _items(cleaned: str) -> str:
-        return cleaned
+    def _in_order(value: str, item: str, clean: str) -> str:
+        return f"list_transform({value}, lambda {item}: {clean})"
 
-    @staticmethod
-    def _one_of_each(cleaned: str) -> str:
-        """Each value once, in the order of the alphabet. So the order in which a
-        sender wrote the values carries nothing."""
-        return f"list_sort(list_distinct({cleaned}))"
+    def _one_of_each(self, value: str, item: str, clean: str) -> str:
+        """Each value that was sent once, in the order of the alphabet. So the order in
+        which a sender wrote the values carries nothing. Two values that no list has are
+        two times `withheld`, because the pipeline counts the values."""
+        return f"list_sort({self._in_order(f'list_distinct({value})', item, clean)})"
 
     def _list(self, value: str, dtype, path: str, depth: int) -> str:
         """The first items of a list, each built again."""
         if path not in self._list_rules:
             raise RecordingError(f"No rule says how long {path} may be.",
                                  "Add one to Rebuild in scripts/recording_rows.py.")
-        arrange, most = self._list_rules[path]
+        rebuild, most = self._list_rules[path]
         item = f"e{depth}"
         clean = self.sql(item, dtype.children[0][1], path, depth + 1)
-        cleaned = arrange(f"list_transform({value}, lambda {item}: {clean})")
-        return f"list_slice({cleaned}, 1, {most})"
+        return f"list_slice({rebuild(value, item, clean)}, 1, {most})"
 
     def _number(self, value: str, kind: str, path: str) -> str:
         """The number when it is inside its range. Infinity and NaN are in no range."""
@@ -390,7 +389,8 @@ class SafeRows:
 
     def __init__(self, con: duckdb.DuckDBPyConnection, key: CodeKey, names: Names) -> None:
         self._con, self._key = con, key
-        #: Fields the raw layer does not name, as `pulse.locale`. Names only.
+        #: Fields the raw layer does not name, as `pulse.locale`. A sender chooses the
+        #: names, so no public log may print one.
         self.unread_fields: set[str] = set()
         # One thread, so the line numbers follow the file.
         con.execute("SET threads = 1")

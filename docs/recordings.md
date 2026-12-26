@@ -108,9 +108,9 @@ record under the schema in `pipeline/00_raw.sql` and builds a new one, by type.
 | `events` | The first 401 entries, one more than the largest cap of the contract. So the pipeline still quarantines a record over the cap |
 | `events.data.kind` of a game event | A name, by the rule for a name |
 | `events.data.rows` of a trace | One row for each span at most, built again from its span and its numbers. A row that does not parse, or that has a number outside its range, is dropped |
-| `blockers.heldKeys` | Each key once, in the order of the alphabet, 16 at most |
+| `blockers.heldKeys` | Each key once, in the order of the alphabet, 16 at most. A key that no list has is `withheld`, and it still counts |
 | `trace.spans` | The entries whose key is a span of the contract |
-| Any other key of `events.data`, and a field the raw layer does not name | Dropped. The job prints its name, never its value |
+| Any other key of `events.data`, and a field the raw layer does not name | Dropped. The job prints how many there are in each object, never a name or a value |
 
 A name comes from one of three lists.
 

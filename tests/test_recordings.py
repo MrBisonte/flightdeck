@@ -602,12 +602,13 @@ def test_the_run_says_how_many_recordings_it_let_go(place, command, monkeypatch)
     assert "WARNING: 1 recordings are let go" in text
 
 
-def test_the_keys_of_free_form_data_do_not_hide_a_new_field():
-    report = recordings.FetchReport(
-        unread_fields={"pulse.stamina", *(f"events.data.k{i}" for i in range(50))})
-    new, ignored = [line for line in recordings.describe(report) if "does not" in line]
-    assert "pulse.stamina" in new and "events.data" not in new
-    assert "events.data.k0" in ignored
+def test_the_log_counts_the_new_fields_and_never_names_one():
+    """The log of the job is public, and a sender chooses the names."""
+    report = recordings.FetchReport(unread_fields={
+        "Jane-Doe", "pulse.Jane-Doe", "pulse.stamina", "events.data.Jane-Doe"})
+    text = "\n".join(recordings.describe(report))
+    assert "1 in events.data, 2 in pulse, 1 in the record" in text
+    assert "Jane" not in text and "stamina" not in text
 
 
 @pytest.mark.parametrize("variable, value, expected", [

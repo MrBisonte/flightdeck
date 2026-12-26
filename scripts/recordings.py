@@ -327,14 +327,12 @@ def describe(report: FetchReport) -> Iterable[str]:
         yield (f"let go    {len(report.let_go)} were refused for 25 days. Confirmed to the server, "
                "not stored")
         yield from named(report.let_go)
-    # The game writes many keys in `data`, so they get a line of their own. Together,
-    # they would push a new field out of the list.
-    data_keys = {name for name in report.unread_fields if name.startswith("events.data.")}
-    for title, names in (("new field", report.unread_fields - data_keys),
-                         ("ignored  ", data_keys)):
-        if names:
-            yield (f"{title} {', '.join(sorted(names)[:MAX_NAMED])}. "
-                   "The pipeline does not read it, so it is not stored")
+    if report.unread_fields:
+        # This log is public, and a sender chooses the names. So it says where they are.
+        places = collections.Counter(name.rpartition(".")[0] or "the record"
+                                     for name in report.unread_fields)
+        counts = ", ".join(f"{count} in {place}" for place, count in sorted(places.items()))
+        yield f"ignored   fields that the pipeline does not read: {counts}. They are not stored"
 
 
 def named(recordings: list[tuple[str, Refusal]]) -> Iterable[str]:

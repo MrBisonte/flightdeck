@@ -29,8 +29,8 @@ CONTRACTS = pathlib.Path(__file__).resolve().parents[1] / "contracts"
 #: The lists that the game publishes in schema/flight-log.json.
 GAME_LISTS = ("state", "mode", "map", "char", "boss", "alarm_class", "event")
 
-#: The lists of contracts/flight_log.yml, by the name they have here.
-CONTRACT_LISTS = {"visibility": "visibility", "trace_level": "trace_level", "span": "span"}
+#: The lists of contracts/flight_log.yml that the game's schema does not have.
+CONTRACT_LISTS = ("visibility", "trace_level", "span")
 
 #: The names with no list in the game's schema, from the source of the game.
 GAME_SOURCE = {
@@ -111,7 +111,7 @@ def _contract_names() -> dict[str, frozenset[str]]:
     contract = _contract()
     game = json.loads((CONTRACTS / "game_schema.json").read_text(encoding="utf-8"))["enums"]
     names = {kind: frozenset(game[kind]) for kind in GAME_LISTS}
-    names |= {kind: frozenset(contract["enums"][name]) for kind, name in CONTRACT_LISTS.items()}
+    names |= {kind: frozenset(contract["enums"][kind]) for kind in CONTRACT_LISTS}
     names["record_kind"] = frozenset(contract["record_kinds"])
     names |= {kind: frozenset(values) for kind, values in GAME_SOURCE.items()}
     return names

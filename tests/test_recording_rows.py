@@ -314,8 +314,16 @@ def test_a_held_key_is_a_key_of_a_keyboard_or_withheld(rows):
         alarm["blockers"] |= {"heldKeys": ["w", " ", "Shift", "ArrowUp", WORD, "lives-at"],
                               "snipeKeyName": "Shift"}
     blockers = alarm_of(rows, change)["blockers"]
-    assert blockers["heldKeys"] == [" ", "ArrowUp", "Shift", "w", "withheld"]
+    assert blockers["heldKeys"] \
+        == [" ", "ArrowUp", "Shift", "w", "withheld", "withheld"]
     assert blockers["snipeKeyName"] == "Shift"
+
+
+def test_every_held_key_counts_once(rows):
+    """The pipeline counts them, so two keys with no name in a list stay two."""
+    def change(alarm):
+        alarm["blockers"]["heldKeys"] = ["w", ",", ".", ",", "w", None]
+    assert alarm_of(rows, change)["blockers"]["heldKeys"] == ["w", "withheld", "withheld"]
 
 
 def test_the_held_keys_cannot_spell_a_text(rows):
