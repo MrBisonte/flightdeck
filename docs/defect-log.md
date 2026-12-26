@@ -4,19 +4,19 @@ Every defect found while building this repository: what broke, why, and what
 fixed it.
 
 The log exists because a pipeline that finds problems in
-data has to account for the problems in its own build. This log lists twenty-eight
+data has to account for the problems in its own build. This log lists twenty-nine
 defects. All of them are closed.
 
 ## Summary
 
 | Severity | Count | Meaning |
 |---|---|---|
-| High | 18 | Would reach a user, break a run, or disclose information |
+| High | 19 | Would reach a user, break a run, or disclose information |
 | Medium | 10 | Caught inside the build, or degrades quality without breaking it |
 
 | Category | Count |
 |---|---|
-| Data contract and schema | 16 |
+| Data contract and schema | 17 |
 | Tooling and gates | 8 |
 | Build and packaging | 2 |
 | Process | 2 |
@@ -32,14 +32,14 @@ The table shows which control earned its place.
 | Live run | 7 | DEF-08, DEF-09, DEF-13, DEF-14, DEF-16, DEF-20, DEF-27 |
 | CI | 2 | DEF-05, DEF-06 |
 | Manual check | 2 | DEF-07, DEF-12 |
-| Peer or code review | 7 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26, DEF-28 |
+| Peer or code review | 8 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26, DEF-28, DEF-29 |
 | Audit against the game source | 4 | DEF-17, DEF-18, DEF-19, DEF-21 |
 
 ```
    tests + gates   ->  6 defects   found before anything ran end to end
    CI              ->  2 defects   found on a clean machine, not this one
    live run        ->  7 defects   found only by running the real path
-   review          ->  7 defects   found only by a second reader
+   review          ->  8 defects   found only by a second reader
    source audit    ->  4 defects   found only by reading the game's own code
 ```
 
@@ -426,9 +426,21 @@ stops being true.
 | **Found by** | Code review |
 | **Fixed in** | `264684d` |
 
+### DEF-29. Time in a background tab counted as play
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | The site reported 18.0 minutes of play in the fixtures, and the clock of the game says 10.5. The kill rate of the ranger read 20.3 a minute and is 63.3 |
+| **Root cause** | The pipeline added up the server time between beats with the state `playing`. In a background tab the game stops its clock and keeps that state |
+| **Resolution** | `run_pulse.played_s` holds what the clock of the game gained, and every play time sums it. A beat without a clock falls back to its state |
+| **Found by** | Code review |
+| **Fixed in** | `5d829a0` |
+
 ## What the log says
 
-Four patterns come out of twenty-eight entries.
+Four patterns come out of twenty-nine entries.
 
 1. **Controls that always pass are invisible.** DEF-03, DEF-11 and DEF-15 all
    produced a green result over a check that tested less than it claimed. Each
@@ -437,8 +449,8 @@ Four patterns come out of twenty-eight entries.
    suite and appeared within minutes of a live capture. DEF-14 needed the path
    run twice, from two directories. DEF-16 needed two browsers at once, which
    no fixture and no test had ever arranged.
-3. **Some defects need a second reader.** DEF-10, DEF-22 to DEF-26 and
-   DEF-28 passed every automated gate. Review caught them.
+3. **Some defects need a second reader.** DEF-10, DEF-22 to DEF-26, DEF-28
+   and DEF-29 passed every automated gate. Review caught them.
 4. **A difference between two sources does not name the guilty one.** DEF-17
    blamed the game for a counter that was right. The two numbers counted
    different things. DEF-18 and DEF-19 have the same cause: an event read by its
