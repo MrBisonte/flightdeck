@@ -1,0 +1,47 @@
+---
+/** One ranking of the query `boards`, as a high score list. The slot is its heading. */
+import type { Query } from "../../lib/queries.ts";
+import Num from "../Num.astro";
+import Fighter from "./Fighter.astro";
+
+interface Props {
+  boards: Query;
+  /** The value of the column `board`. */
+  board: string;
+  /** What the bar means. */
+  note: string;
+  /** The sentence for a ranking with no run. */
+  empty: string;
+}
+const { boards, board, note, empty } = Astro.props;
+const rows = boards.rows.map((r, index) => ({ ...r, index })).filter((r) => (r as Record<string, unknown>).board === board) as ({ index: number } & Query["rows"][number])[];
+---
+<article class="card">
+  <h3><slot /></h3>
+  <p class="dim">{note}</p>
+  {rows.length === 0 ? <p class="empty">{empty}</p> : (
+    <ol>
+      {rows.map((r) => (
+        <li>
+          <span class="place"><Num from={boards} column="place" row={r.index} /></span>
+          <span class="face"><Fighter who={String(r.hero_key)} pose="portrait" /></span>
+          <div>
+            <p class="score"><Num from={boards} column="score_text" row={r.index} /></p>
+            <div class="bar" style={`width:${r.bar_pct}%`}></div>
+            <p class="dim"><Num from={boards} column="hero" row={r.index} />, <Num from={boards} column="about" row={r.index} /></p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  )}
+</article>
+<style>
+  ol { margin-top: 14px; }
+  li { display: grid; grid-template-columns: 22px 52px 1fr; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); }
+  .place { font: 700 22px/1 var(--term); color: var(--gold); }
+  .face { height: 48px; overflow: hidden; display: flex; align-items: end; }
+  .score { font: 700 18px/1.3 var(--term); }
+  .bar { height: 8px; background: var(--crow); margin: 3px 0; }
+  li .dim { font-size: 15px; line-height: 1.35; }
+  .empty { margin-top: 14px; }
+</style>
