@@ -1,0 +1,63 @@
+---
+/** Every published table under its heading: what a row is, the row count, and the columns with their types. */
+import { cell, type Query } from "../../lib/queries.ts";
+import Num from "../Num.astro";
+import { grouped } from "./relations.ts";
+
+interface Props {
+  /** `table_name` and `column_list`, one row per table. */
+  tables: Query;
+  /** `table_name` and `row_count`. */
+  counts: Query;
+}
+const { tables, counts } = Astro.props;
+const names = tables.rows.map((r) => String(r.table_name));
+const groups = grouped(names).map((group) => ({
+  ...group,
+  tables: group.tables.map((table) => {
+    const at = names.indexOf(table.name);
+    return {
+      ...table,
+      at,
+      counted: counts.rows.findIndex((r) => r.table_name === table.name),
+      columns: String(cell(tables, "column_list", at)).split(", ").map((column) => {
+        const gap = column.indexOf(" ");
+        return { name: column.slice(0, gap), type: column.slice(gap) };
+      }),
+    };
+  }),
+}));
+---
+{groups.map((group) => (
+  <section aria-labelledby={`tables-${group.id}`} data-group>
+    <h3 id={`tables-${group.id}`}>{group.title}</h3>
+    <ul class="tables">
+      {group.tables.map((table) => (
+        <li data-table>
+          <details>
+            <summary>
+              <Num from={tables} column="table_name" row={table.at} />
+              <span class="about">{table.row ?? "This table has no description yet."}</span>
+              <span class="count">{table.counted >= 0 && <>Rows: <Num from={counts} column="row_count" row={table.counted} /></>}</span>
+            </summary>
+            <ul class="names" aria-label="Columns" data-query={tables.id} data-column="column_list" data-row={table.at}>{table.columns.map(({ name, type }, i) => <li>{name}<span class="dim">{type}</span>{i < table.columns.length - 1 && <span class="sr">{", "}</span>}</li>)}</ul>
+            <p><button type="button" class="quiet" data-open-sql={`SELECT *\nFROM ${table.name}\nLIMIT 20`} hidden>Query this table</button></p>
+          </details>
+        </li>
+      ))}
+    </ul>
+  </section>
+))}
+<style>
+  section { margin-top: 36px; }
+  .tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 12px 20px; align-items: start; margin-top: 14px; }
+  details { margin: 0; }
+  summary { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; font: 400 16px/1.45 var(--read); color: var(--bone); }
+  summary > :global(data) { font: 700 16px/1.45 var(--term); letter-spacing: -.02em; color: var(--phosphor); overflow-wrap: anywhere; }
+  summary > :global(data)::before { content: "+\a0"; }
+  details[open] > summary > :global(data)::before { content: "-\a0"; }
+  .about { grid-area: 2 / 1 / 3 / 3; }
+  .count { grid-area: 1 / 2; color: var(--bone-dim); white-space: nowrap; }
+  .names { font: 400 15px/1.5 var(--code); columns: 2 200px; }
+  .names li { break-inside: avoid; overflow-wrap: anywhere; padding-bottom: 3px; }
+</style>

@@ -1,0 +1,32 @@
+---
+/** One question with its SQL, a button that puts the SQL in the editor, and the answer of the build. */
+import type { Query } from "../../lib/queries.ts";
+import DataTable from "../DataTable.astro";
+
+interface Props {
+  /** What the question helps with, in two or three words. */
+  about: string;
+  question: string;
+  query: Query;
+}
+const { about, question, query } = Astro.props;
+---
+<article class="card">
+  <p class="dim">{about}</p>
+  <h3>{question}</h3>
+  <pre tabindex="0" role="region" aria-label={`SQL: ${question}`}><code>{query.sql}</code></pre>
+  <button type="button" class="quiet" data-open-sql={query.sql} hidden>Put it in the editor</button>
+  <details>
+    <summary>Show the answer</summary>
+    {query.rows.length > 0 ? <DataTable query={query} caption="The result when this page was built" /> : <p>The recordings hold no answer yet.</p>}
+  </details>
+</article>
+<style>
+  .card { display: flex; flex-direction: column; align-items: stretch; }
+  .card > .dim { font-size: 16px; }
+  pre { margin: 14px 0; padding: 12px 14px; border-left: 2px solid var(--line); }
+  button { align-self: start; }
+  details { margin-top: 14px; }
+  /* A date stays on one line. */
+  details :global(td:first-child) { white-space: nowrap; }
+</style>
