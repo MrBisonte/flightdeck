@@ -85,7 +85,7 @@ const bestBy = (key, dir = "desc") =>
 const top = bestBy("kills");
 const fastest50 = bestBy("t_50_kills_s", "asc");
 const bestRate = bestBy("kills_per_min");
-const longest = bestBy("duration_s");
+const longest = bestBy("sim_active_s");
 
 display(html`<div class="grid grid-cols-4">
   <div class="card">
@@ -101,7 +101,7 @@ display(html`<div class="grid grid-cols-4">
     <p>kills per minute · ${bestRate.character_key} · ${bestRate.kills} kills in ${bestRate.sim_active_s} s</p>
   </div>
   <div class="card">
-    <h2>Longest run</h2><span class="big">${longest.duration_s} s</span>
+    <h2>Longest run, playing</h2><span class="big">${longest.sim_active_s} s</span>
     <p>${longest.character_key} · ${longest.outcome}</p>
   </div>
 </div>`);
@@ -109,8 +109,9 @@ display(html`<div class="grid grid-cols-4">
 
 ```js
 display(Plot.plot({
-  height: 240,
+  height: 40 + 18 * board_rows.length,
   marginLeft: 210,
+  marginRight: 130,
   x: {label: "kill events", grid: true},
   y: {label: null},
   marks: [
@@ -138,10 +139,8 @@ The sample is ${board.numRows} rows, and the chart plots each of them.
 
 `run_pulse` is one row per second of every run. It has existed since the gold
 layer landed and nothing on the site drew it. One panel per run that killed a
-crow. Crows use a 0 to 100 scale that every panel shares, with hp on 0 to 9
-beneath it.
-The time scale is per run, so a 337 second run and an 84 second run each fill
-their own width.
+crow. Every panel shares one crow scale and one hp scale. The time scale is per
+run, so a short run and a long run each fill their own width.
 
 ```sql echo id=replay
 SELECT p.run_id,
@@ -188,6 +187,8 @@ function bands(pulses) {
 }
 
 const replay_rows = rows(replay);
+const top_crows = Math.max(1, ...replay_rows.map((r) => r.kills ?? 0));
+const top_hp = Math.max(1, ...replay_rows.map((r) => r.hp ?? 0));
 const byRun = new Map();
 for (const r of replay_rows) {
   if (!byRun.has(r.run_id)) byRun.set(r.run_id, []);
@@ -215,8 +216,8 @@ display(html`<div class="grid grid-cols-2">${rows(replay_runs).map((run) => {
       marginLeft: 34,
       marginBottom: 18,
       x: {domain: span, label: null, ticks: 4},
-      y: {domain: [0, 100], label: "crows", grid: true},
-      marks: [...shadeMarks(bandRows, 100),
+      y: {domain: [0, top_crows], label: "crows", grid: true, ticks: 4},
+      marks: [...shadeMarks(bandRows, top_crows),
         Plot.lineY(pulses, {x: "t_s", y: "kills", stroke: "var(--amber)", strokeWidth: 1.5})]
     })}
     ${Plot.plot({
@@ -224,8 +225,8 @@ display(html`<div class="grid grid-cols-2">${rows(replay_runs).map((run) => {
       marginLeft: 34,
       marginBottom: 22,
       x: {domain: span, label: "seconds into the run", ticks: 4},
-      y: {domain: [0, 9], label: "hp", ticks: 3},
-      marks: [...shadeMarks(bandRows, 9),
+      y: {domain: [0, top_hp], label: "hp", ticks: [0, top_hp]},
+      marks: [...shadeMarks(bandRows, top_hp),
         Plot.lineY(pulses, {x: "t_s", y: "hp", stroke: "var(--mark-public)", strokeWidth: 1.5, curve: "step-after"})]
     })}
   </div>`;
@@ -234,16 +235,15 @@ display(html`<div class="grid grid-cols-2">${rows(replay_runs).map((run) => {
 
 ```js
 display(html`<p class="legend">
-  <span class="key" style="background: var(--amber)"></span> crows killed · 0 to 100 on every panel
-  <span class="key" style="background: var(--mark-public)"></span> hp · 0 to 9
+  <span class="key" style="background: var(--amber)"></span> crows killed · 0 to ${top_crows} on every panel
+  <span class="key" style="background: var(--mark-public)"></span> hp · 0 to ${top_hp} on every panel
   <span class="key" style="background: var(--amber-soft)"></span> boss entrance and fight
   <span class="key" style="background: var(--line-soft)"></span> talents · chooser · stage intro · pause
 </p>`);
 ```
 
-The two runs that reached 99 made most of those kills inside the boss fight.
-That is the shaded band on the right of the first two panels. hp drains in
-steps rather than a slide, because a hit costs a whole point.
+The shaded bands mark the boss fights and the pauses. hp drains in steps rather
+than a slide, because a hit costs a whole point.
 
 ## 3. How many at once?
 
@@ -279,7 +279,7 @@ const biggest = burst_rows[0];
 display(html`<div class="grid grid-cols-4">
   <div class="card">
     <h2>Biggest burst</h2><span class="big">${biggest.kills} kills</span>
-    <p>${biggest.character_key} · in ${biggest.span_ms} ms · one cast</p>
+    <p>${biggest.character_key} · in ${biggest.span_ms} ms · one hit</p>
   </div>
   <div class="card">
     <h2>Multi-kill bursts</h2><span class="big">${multi.length}</span>
@@ -313,7 +313,7 @@ display(Plot.plot({
 ```
 
 Single kills are the tallest column and still a minority of all kills. The
-columns on the right are single casts.
+columns on the right are single hits.
 
 ```js
 display(Inputs.table(
@@ -350,8 +350,8 @@ display(Inputs.table(
 ));
 ```
 
-The wizard averages the most kills per hit and the archer the fewest, which is
-the character design showing up in the telemetry.
+The table gives the average kills per hit of each character, so the design of
+each weapon shows up in the telemetry.
 
 ## 4. Do the counter and the events agree?
 
@@ -431,8 +431,8 @@ display(Plot.plot({
 }));
 ```
 
-`win` is a documented state nobody has reached. The zero is the honest end of
-the funnel, and the funnel is the right place to show it.
+`win` is a documented state, and the last bar counts the runs that reached it. A
+zero there is the honest end of the funnel, so the chart keeps the bar.
 
 ```sql echo id=fights
 SELECT e.run_id,
@@ -462,13 +462,15 @@ display(Inputs.table(
 ));
 ```
 
-Most of a run's crows fall inside the Crow King fight. `result` reads
+The table has ${fights.numRows} fights with the Crow King. In
+${rows(fights).filter((r) => r.kills_in_fight * 2 > r.run_kills).length} of them, the
+fight holds more than half of the crows of its run. `result` reads
 `defeated` when the game emitted `BOSS_DEATH_START` during the fight.
 
 ## 6. How does each character fight?
 
-Shots fired, arrows missed, hits taken and pickups, all from the event ring and
-all per second with the clock running. `kills` counts crows, skeletons and
+Shots fired, arrows missed, hits taken and pickups, all from the event ring. The
+rates are per minute with the clock running. `kills` counts crows, skeletons and
 soldiers. `shots` counts the player's weapon only.
 
 ```sql echo id=combat
@@ -498,7 +500,7 @@ display(Inputs.table(
     "hits taken per min": r.hits_taken_per_min,
     "arrows missed": r.shots > 0 && r.misses > 0
       ? `${Math.round((r.misses / r.shots) * 1000) / 10}%`
-      : "no miss event for casts",
+      : "no miss event",
     pickups: r.pickups
   })),
   {rows: 5}
@@ -529,6 +531,6 @@ display(Plot.plot({
 An earlier version of this page also counted the bolts of ice skeletons as
 wizard shots.
 
-A cast has no miss event in the wire format, so kills per shot is not
-comparable across all three characters without saying so. Three characters and
-eight runs is a shape, not a verdict.
+Only an arrow has a miss event in the wire format, so kills per shot is not
+comparable across the characters without saying so. ${combat_rows.length} characters
+and ${board.numRows} runs is a shape, not a verdict.
