@@ -36,8 +36,7 @@ Each claim on this page maps to one of three things:
 | Clock agreement, localhost | 0 to 9 ms, mean 0.91 | `clock_skew` |
 | Clock agreement, published build | 473 to 571 ms, mean 478.07 | `clock_skew` |
 | Gaps that throttling explains | 20 of 25 | `gap_explained` |
-| Gaps between two page loads | 3, the longest 3552.9s | `gap_explained` |
-| Gaps in a visible tab, with no explanation | 0 | `home_facts` |
+| Gaps with no explanation | 1, at 472.2s | `gap_explained` |
 | Crash to alarm, time to detection | 1.323 s | `incident_timeline` |
 | Frame time samples | 5688 | `frame_time_by_span` |
 | Telemetry lost | 0 of 3152 events | `loss_accounting` |

@@ -87,7 +87,7 @@ Plot.plot({
 })
 ```
 
-The pipeline explains each gap from `vis` alone.
+The pipeline explains a gap in one of two ways. A page said goodbye and another one opened, or the tab was hidden.
 
 ```sql echo id=explained
 SELECT * FROM gap_explained
@@ -97,7 +97,7 @@ SELECT * FROM gap_explained
 Inputs.table(explained)
 ```
 
-A gap with the tab visible on both sides has no throttling explanation. The pipeline labels it and keeps it visible, rather than dropping it.
+A gap with the tab visible on both sides has no throttling explanation. Neither has a page in a visible tab that stops without a goodbye: it can have hung until the player reloaded it. The pipeline labels both and keeps them visible, rather than dropping them.
 
 ## 3. Time to detection
 

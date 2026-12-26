@@ -414,17 +414,17 @@ stops being true.
 | **Found by** | Live run |
 | **Fixed in** | `b0c7f7d` |
 
-### DEF-28. The pause between two page loads read as a silent page
+### DEF-28. The pause after a page that ended read as a silent page
 
 | Field | Detail |
 |---|---|
 | **Severity** | Medium |
 | **Category** | Data contract and schema |
-| **Symptom** | The site reported one stall of 472 seconds that nothing explained |
+| **Symptom** | The site said that a tab was visible all through a stall of 472 seconds. The page had stopped, and another one opened |
 | **Root cause** | One log file can hold several page loads. The gap ended with the hello of the next one, and a hello has no tab state, so the rule read it as a visible tab |
-| **Resolution** | `gap_causes` holds the rule once. A gap that ends with a hello counts as `between two page loads` |
+| **Resolution** | `gap_causes` looks at both ends of the gap. From a goodbye to a hello is `between two page loads`. Without the goodbye it is `page stopped without a goodbye`, which stays unexplained, because a page that hangs sends none |
 | **Found by** | Code review |
-| **Fixed in** | `264684d` |
+| **Fixed in** | `f8f4da7` |
 
 ### DEF-29. Time in a background tab counted as play
 
