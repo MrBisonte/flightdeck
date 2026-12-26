@@ -9,7 +9,7 @@ def play(cid: str, day: int, **hello) -> Recording:
     recording = Recording(cid=cid, srv=FIRST_SRV + day * 86_400_000, **hello)
     recording.beat("CROW_KILLED", "PLAYER_HIT", state="boss_fight", boss="crowking", kills=1)
     recording.beat("CROW_KILLED", kills=2)
-    recording.beat("GAME_OVER", state="gameover")
+    recording.beat("GAME_OVER", state="gameover", t=3.0)
     recording.err()
     return recording
 
