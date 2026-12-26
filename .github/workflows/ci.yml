@@ -101,8 +101,8 @@ jobs:
 
       # demo.sh holds the gate list, so CI and a local check cannot drift apart.
       # After the build, never before it. test_gold.py and test_export.py read
-      # the published Parquet and skip when it is missing, so a run before the
-      # build reports green with 56 tests that never ran.
+      # the published Parquet and skip when it is missing. In a workflow a skip
+      # fails, so a run before the build is red.
       - name: Checks and tests
         run: ./demo.sh check
 
