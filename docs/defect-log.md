@@ -4,19 +4,19 @@ Every defect found while building this repository: what broke, why, and what
 fixed it.
 
 The log exists because a pipeline that finds problems in
-data has to account for the problems in its own build. This log lists twenty-nine
+data has to account for the problems in its own build. This log lists thirty
 defects. All of them are closed.
 
 ## Summary
 
 | Severity | Count | Meaning |
 |---|---|---|
-| High | 19 | Would reach a user, break a run, or disclose information |
+| High | 20 | Would reach a user, break a run, or disclose information |
 | Medium | 10 | Caught inside the build, or degrades quality without breaking it |
 
 | Category | Count |
 |---|---|
-| Data contract and schema | 17 |
+| Data contract and schema | 18 |
 | Tooling and gates | 8 |
 | Build and packaging | 2 |
 | Process | 2 |
@@ -31,7 +31,7 @@ The table shows which control earned its place.
 | Unit or integration test | 3 | DEF-02, DEF-04, DEF-11 |
 | Live run | 7 | DEF-08, DEF-09, DEF-13, DEF-14, DEF-16, DEF-20, DEF-27 |
 | CI | 2 | DEF-05, DEF-06 |
-| Manual check | 2 | DEF-07, DEF-12 |
+| Manual check | 3 | DEF-07, DEF-12, DEF-30 |
 | Peer or code review | 8 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26, DEF-28, DEF-29 |
 | Audit against the game source | 4 | DEF-17, DEF-18, DEF-19, DEF-21 |
 
@@ -438,9 +438,21 @@ stops being true.
 | **Found by** | Code review |
 | **Fixed in** | `5d829a0` |
 
+### DEF-30. Runs of different recordings shared one bar
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | The chart of run lengths on the Game page drew 11 bars for 40 runs, and 7 bars for the 8 runs of the fixtures |
+| **Root cause** | The chart named a run by its page load and run number. Each recording starts both from 1, so runs of two recordings had one name, and the chart added their times |
+| **Resolution** | The name of a run carries the day and time of its recording. `tests/test_game_page.py` runs the query of the page over two recordings |
+| **Found by** | Manual check of the live site, after 31 more runs were published |
+| **Fixed in** | `22070c8` |
+
 ## What the log says
 
-Four patterns come out of twenty-nine entries.
+Four patterns come out of thirty entries.
 
 1. **Controls that always pass are invisible.** DEF-03, DEF-11 and DEF-15 all
    produced a green result over a check that tested less than it claimed. Each

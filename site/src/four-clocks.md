@@ -55,8 +55,9 @@ display(html`<div class="grid grid-cols-2">${rows.map((r) => html`<div class="ca
 ```
 
 A browser on the same machine as the recorder has almost nothing to disagree
-about. A browser reaching a server over the internet carries the trip in its
-skew. Reporting one number over both would describe neither, so the pipeline
+about, until the computer sleeps. A record held through the sleep arrives when
+the computer wakes, so a few late records pull the mean up. A browser reaching a
+server over the internet carries the trip in its skew. Reporting one number over both would describe neither, so the pipeline
 splits them and the page prints what it is given.
 
 ## 2. Gaps between arrivals

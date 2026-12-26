@@ -67,15 +67,16 @@ beat without that clock counts when `app_states.csv` says that its state is play
 display(html`<div class="grid grid-cols-3">
   <div class="card"><h2>Average run, wall</h2><span class="big">${g.avg_run_wall_s}s</span></div>
   <div class="card"><h2>Average run, playing</h2><span class="big">${g.avg_run_sim_s}s</span></div>
-  <div class="card"><h2>Longest run</h2><span class="big">${g.max_run_wall_s}s</span></div>
+  <div class="card"><h2>Longest run, wall</h2><span class="big">${g.max_run_wall_s}s</span></div>
 </div>`);
 ```
 
 ```sql echo id=runs
 SELECT run_id,
-       -- A short label for the axis. The full run_id stays in the table below,
-       -- so nothing is hidden; this only shortens what the chart prints.
-       'load ' || page_load_seq || ', run ' || run_seq AS run,
+       -- A short label for the axis, with the day and time of the recording. Two
+       -- recordings both have a first load and a first run.
+       substr(session_id, 6, 5) || ' ' || replace(substr(session_id, 12, 5), '-', ':')
+         || ' · load ' || page_load_seq || ' · run ' || run_seq AS run,
        character_key   AS character,
        first_map,
        maps_visited::INTEGER AS maps,
@@ -89,20 +90,20 @@ ORDER BY started_srv
 
 ```js
 display(Plot.plot({
-  height: 220,
+  height: 40 + 18 * runs.numRows,
   marginLeft: 200,
-  x: {label: "seconds", grid: true},
+  x: {label: "seconds of play", grid: true},
   y: {label: null},
   marks: [
-    Plot.barX(runs, {y: "run", x: "wall_s", fill: "var(--faint)", sort: {y: "x"}}),
-    Plot.barX(runs, {y: "run", x: "playing_s", fill: "var(--amber)"}),
+    Plot.barX(runs, {y: "run", x: "playing_s", fill: "var(--amber)", sort: {y: "-x"}}),
     Plot.ruleX([0])
   ]
 }));
 ```
 
-The pale bar is wall time and the solid bar is time with the clock running.
-Everything between them is menus, pauses, cutscenes and time in a background tab.
+The bar is time with the clock running. The table adds the wall time of each run.
+The difference is menus, pauses, cutscenes, time in a background tab and time when
+the computer slept. One night of sleep can make a run hours long on the wall.
 
 ```js
 display(Inputs.table(runs, {rows: 12}));
