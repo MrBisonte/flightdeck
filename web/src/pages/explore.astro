@@ -1,6 +1,107 @@
 ---
+import Band from "../components/Band.astro";
+import Num from "../components/Num.astro";
+import Sql from "../components/Sql.astro";
+import SqlBox from "../components/SqlBox.astro";
+import Sprite from "../components/Sprite.astro";
+import Example from "../components/explore/Example.astro";
+import TableList from "../components/explore/TableList.astro";
 import Base from "../layouts/Base.astro";
+import { loadQueries } from "../lib/queries.ts";
+
+const { first, kill_check, growth, streaks, bosses, map_deaths, frame_cost, tables, totals, row_counts } = await loadQueries("explore");
 ---
-<Base title="Explore" description="Explore page of flightdeck.">
-  <div class="wrap"><h1>Explore</h1><p class="lede">This page has no content yet.</p></div>
+<Base title="Explore" description="Run your own SQL on the telemetry of a browser game, inside your browser.">
+  <div class="wrap opening">
+    <div>
+      <h1>Ask the data your own question</h1>
+      <p class="lede">
+        The browser game Crow Archer sends about one record a second while somebody plays.
+        A pipeline checks each record and builds <Num from={totals} column="tables" /> tables.
+        Query them here. The SQL runs in your browser, so nothing you type goes to a server.
+      </p>
+    </div>
+    <Sprite name="chest_open" scale={2} />
+  </div>
+
+  <Band ground="plain" id="run" title="Write SQL and run it">
+    <div class="card">
+      <SqlBox>
+        <label for="sql">SQL, in the dialect of DuckDB</label>
+        <textarea id="sql" data-sql rows="13" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-describedby="cost">{first.sql}</textarea>
+        <p id="cost" class="dim">The first run downloads the database engine, about <span data-fixed>9 MB</span>.<span class="keys" hidden> Ctrl or Cmd with Enter also runs it.</span></p>
+        <p class="note" aria-live="polite"></p>
+      </SqlBox>
+      <span class="tools" hidden>
+        <button type="button" class="quiet" data-copy>Copy a link to this SQL</button>
+        <button type="button" class="quiet" data-csv hidden>Save the result as CSV</button>
+      </span>
+    </div>
+  </Band>
+
+  <Band ground="plain" id="examples" title="Or start from a question">
+    <div class="examples">
+      <Example about="Check the data" question="Does the kill counter match the event log?" query={kill_check} />
+      <Example about="Check the data" question="How did the recordings grow, day by day?" query={growth} />
+      <Example about="Compare players" question="Which kill streaks are the longest?" query={streaks} />
+      <Example about="Compare players" question="Which boss wins the most fights?" query={bosses} />
+      <Example about="Tune the game" question="On which map do players die?" query={map_deaths} />
+      <Example about="Tune the game" question="Which part of a frame takes the most time?" query={frame_cost} />
+    </div>
+  </Band>
+
+  <Band ground="plain" id="tables">
+    <Fragment slot="title">What one row is in each of the <Num from={totals} column="tables" /> tables</Fragment>
+    <p class="lede">Open a table to see its columns.</p>
+    <dl class="endings">
+      <div><dt>_srv</dt><dd>A moment on the clock of the server. <code>epoch_ms(started_srv)</code> gives the date and time.</dd></div>
+      <div><dt>_s</dt><dd>Seconds.</dd></div>
+      <div><dt>_pct</dt><dd>A share in percent.</dd></div>
+      <div><dt>_key</dt><dd>The short name of a hero, map, boss or mode.</dd></div>
+    </dl>
+    <p class="filter" hidden>
+      <label for="filter">Find a table or a column</label>
+      <input id="filter" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <span aria-live="polite"></span>
+    </p>
+    <TableList tables={tables} counts={row_counts} />
+    <div class="sources">
+      <p>The list comes from the published files. These two queries make it.</p>
+      <div class="columns">
+        <div><h3>Names and columns</h3><Sql query={tables} /></div>
+        <div><h3>Row counts</h3><Sql query={row_counts} /></div>
+      </div>
+    </div>
+  </Band>
 </Base>
+<style>
+  .opening { display: flex; justify-content: space-between; align-items: end; gap: 24px; padding-top: 32px; }
+  .opening > :global(svg) { margin-bottom: 6px; }
+  .card { margin-top: 18px; }
+  label { display: block; font: 700 17px/1.4 var(--term); }
+  textarea, input {
+    display: block; width: 100%; margin: 8px 0; padding: 12px 14px; border: 2px solid var(--line); border-radius: 0;
+    background: var(--title); color: var(--bone); font: 400 16px/1.5 var(--code);
+  }
+  textarea { min-height: 220px; field-sizing: content; resize: vertical; tab-size: 4; }
+  .note { color: var(--gold); }
+  .note:empty { display: none; }
+  .card :global(.act) { display: flex; flex-wrap: wrap; gap: 12px; }
+  .tools:not([hidden]) { display: contents; }
+  :global(button.quiet) { background: none; color: var(--phosphor); box-shadow: inset 0 0 0 2px var(--phosphor); }
+  :global(button.quiet:hover) { background: var(--selected); }
+  .examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 20px; margin-top: 20px; }
+  .examples :global(.card) { margin-top: 0; }
+  .endings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 8px 24px; margin-top: 18px; font-size: 16px; }
+  .endings div { display: flex; gap: 14px; }
+  dt, .endings code { font-family: var(--code); }
+  dt { flex: 0 0 40px; color: var(--phosphor); }
+  .filter { margin-top: 26px; max-width: 460px; }
+  .filter input { min-height: 46px; }
+  .sources { margin-top: 40px; }
+  @media (pointer: coarse) { .keys { display: none; } }
+  @media (max-width: 760px) { .opening { padding-top: 20px; } .opening > :global(svg) { display: none; } }
+</style>
+<script>
+  import "../scripts/explore.ts";
+</script>
