@@ -428,6 +428,12 @@ WITH named AS (
 SELECT run_id, character_key, message, victim, ts, arrived_ts
 FROM named WHERE victim IS NOT NULL;
 
+-- A boss is on the map from his entrance, or in ordinary play. The minotaur hunts
+-- the player through the maze and a siege sends a boss into a wave, both without an
+-- entrance. On any other screen the game only names the boss that comes next.
+CREATE OR REPLACE MACRO boss_on_map(state, is_run_state) AS
+    state = 'boss_entrance' OR is_run_state;
+
 --------------------------------------------------------------------------------
 -- fact_run. One row per run.
 --
@@ -497,12 +503,16 @@ SELECT r.run_id,
        min(r.hp)                                               AS hp_min,
        arg_max(r.hp, r.srv)                                    AS hp_last,
        count(DISTINCT r.state)                                 AS states_visited,
-       count(DISTINCT r.boss_key)                              AS bosses_faced,
+       count(DISTINCT r.boss_key)
+           FILTER (WHERE boss_on_map(r.state, r.is_run_state)) AS bosses_faced,
        coalesce(any_value(e.ended_on), 'no further state')     AS ended_on,
        CASE coalesce(any_value(e.ended_on), 'none')
-           WHEN 'gameover' THEN 'died'
-           WHEN 'win'      THEN 'won'
-           WHEN 'menu'     THEN 'left to menu'
+           WHEN 'gameover'   THEN 'died'
+           WHEN 'win'        THEN 'won'
+           WHEN 'menu'       THEN 'left to menu'
+           WHEN 'charselect' THEN 'left to menu'
+           WHEN 'mapselect'  THEN 'left to menu'
+           WHEN 'controls'   THEN 'left to menu'
            ELSE 'unresolved, page load ended first'
        END                                                     AS outcome
 FROM run_pulse r
@@ -511,7 +521,8 @@ LEFT JOIN counted c USING (run_id)
 GROUP BY r.run_id, r.session_id, r.page_load_seq, r.run_seq, r.client_id;
 
 --------------------------------------------------------------------------------
--- fact_boss_encounter. One row per contiguous block of pulses naming a boss.
+-- fact_boss_encounter. One row per contiguous block of pulses naming a boss, from
+-- the first one with the boss on the map. A block without such a pulse is no fight.
 --
 -- A pulse with no boss ends the block. A siege can send the same boss twice, and
 -- the beats between the two waves are what tells the fights apart.
@@ -529,13 +540,23 @@ WITH boss_pulses AS (
            lag(boss_key) OVER (PARTITION BY run_id ORDER BY srv) AS prev_boss
     FROM run_pulse
 ),
-blocked AS (
+named AS (
     SELECT *,
-           CAST(sum(CASE WHEN prev_boss IS DISTINCT FROM boss_key THEN 1 ELSE 0 END)
-               OVER (PARTITION BY run_id ORDER BY srv ROWS UNBOUNDED PRECEDING)
-               AS INTEGER) AS encounter_seq
+           sum(CASE WHEN prev_boss IS DISTINCT FROM boss_key THEN 1 ELSE 0 END)
+               OVER (PARTITION BY run_id ORDER BY srv ROWS UNBOUNDED PRECEDING) AS block_seq
     FROM boss_pulses
     WHERE boss_key IS NOT NULL
+),
+fought AS (
+    SELECT * FROM named
+    QUALIFY srv >= min(srv) FILTER (WHERE boss_on_map(state, is_run_state))
+                       OVER (PARTITION BY run_id, block_seq)
+),
+blocked AS (
+    SELECT *,
+           CAST(dense_rank() OVER (PARTITION BY run_id ORDER BY block_seq) AS INTEGER)
+               AS encounter_seq
+    FROM fought
 ),
 bounds AS (
     SELECT run_id, encounter_seq,
@@ -1027,26 +1048,22 @@ SELECT run_id,
        crow_kills = kills         AS agrees
 FROM fact_run;
 
--- How far each run got, as a funnel over states the reference dimension
--- documents. A renamed state shows up in app_state_history before it breaks
--- this chart.
+-- How far each run got. Each step counts the runs that did it at least once, from
+-- the fact that holds it: a beat comes once a second and can miss a short screen.
 --
--- runs_pct is of the runs that started. The steps are not strictly nested: the
--- talent tree also opens from the pause menu, so a run can reach step 4 without a
--- boss.
+-- runs_pct is of the runs that started. The steps are not strictly nested: in waves
+-- and in a siege a run can meet a boss and never change the map.
 CREATE OR REPLACE VIEW run_funnel AS
 WITH steps AS (
-    SELECT 'started a run' AS step, 1 AS step_seq, count(DISTINCT run_id) AS runs FROM run_pulse
+    SELECT 'started a run' AS step, 1 AS step_seq, count(*) AS runs FROM fact_run
     UNION ALL
-    SELECT 'reached the boss entrance', 2, count(DISTINCT run_id) FROM run_pulse WHERE state = 'boss_entrance'
+    SELECT 'met a boss', 2, count(DISTINCT run_id) FROM fact_boss_encounter
     UNION ALL
-    SELECT 'fought the boss', 3, count(DISTINCT run_id) FROM run_pulse WHERE state = 'boss_fight'
+    SELECT 'defeated a boss', 3, count(DISTINCT run_id) FROM fact_boss_encounter WHERE defeated
     UNION ALL
-    SELECT 'reached a reward screen', 4, count(DISTINCT run_id) FROM run_pulse WHERE state IN ('chooser', 'talents')
+    SELECT 'entered a second stage', 4, count(DISTINCT run_id) FROM fact_stage WHERE stage_seq > 1
     UNION ALL
-    SELECT 'entered a second stage', 5, count(DISTINCT run_id) FROM run_pulse WHERE state = 'stage_intro'
-    UNION ALL
-    SELECT 'won', 6, count(DISTINCT run_id) FROM run_pulse WHERE state = 'win'
+    SELECT 'won', 5, count(*) FROM fact_run WHERE outcome = 'won'
 )
 SELECT step,
        step_seq,

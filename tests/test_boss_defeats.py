@@ -102,3 +102,39 @@ def test_the_boss_table_has_the_agreed_columns(warehouse_of):
     assert [c[0] for c in cur.description] == [
         "boss_key", "description", "in_contract", "encounters", "defeated", "died",
         "unresolved", "sim_active_s"]
+
+
+def test_a_boss_that_hunts_during_play_is_a_fight(warehouse_of):
+    """The minotaur and the bosses of a siege are on the map in ordinary play. No
+    entrance opens the fight and the state never changes to boss_fight."""
+    recording = Recording()
+    recording.beat(mode="siege")
+    recording.beat(boss="crowking")
+    recording.beat()
+    recording.beat("BOSS_DEATH_START")
+    recording.beat(boss=None)
+    assert fights(warehouse_of(recording)) == [("crowking", True, "defeated")]
+
+
+def test_a_fight_starts_when_the_boss_is_on_the_map(warehouse_of):
+    """The game names the minotaur from the talent screen before his maze."""
+    recording = Recording()
+    recording.beat()
+    for screen in ("chooser", "talents", "stage_intro"):
+        recording.beat(state=screen, boss="minotaur")
+    on_the_map = recording.beat(state="playing", map="maze")
+    recording.beat()
+    recording.beat(state="gameover")
+    con = warehouse_of(recording)
+    assert con.execute("SELECT boss_key, started_srv, duration_s, outcome FROM fact_boss_encounter"
+                       ).fetchall() == [("minotaur", on_the_map["srv"], 1.0, "died")]
+
+
+def test_a_boss_named_on_a_screen_only_is_no_fight(warehouse_of):
+    recording = Recording()
+    recording.beat()
+    recording.beat(state="talents", boss="minotaur")
+    recording.beat(state="menu", boss=None)
+    con = warehouse_of(recording)
+    assert fights(con) == []
+    assert con.execute("SELECT bosses_faced FROM fact_run").fetchall() == [(0,)]

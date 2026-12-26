@@ -366,7 +366,7 @@ def test_a_streak_is_never_finer_than_a_burst(con):
 # --------------------------------------------------------------------------
 def test_the_funnel_is_the_known_shape(con):
     rows = con.execute("SELECT runs FROM run_funnel ORDER BY step_seq").fetchall()
-    assert [r[0] for r in rows] == [8, 6, 6, 2, 2, 0]
+    assert [r[0] for r in rows] == [8, 6, 2, 2, 0]
 
 
 def test_the_funnel_never_claims_a_win(con):
