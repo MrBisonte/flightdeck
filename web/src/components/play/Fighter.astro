@@ -1,0 +1,28 @@
+---
+/** A hero or a boss. One with no drawing gets a question mark, so the page works for a boss nobody drew yet. */
+import raw from "../../assets/sprites.svg?raw";
+import { drawing, pixels, type Pose } from "../../lib/play.ts";
+import Sprite from "../Sprite.astro";
+
+interface Props {
+  /** The key in the data, for example `dark_archer`. */
+  who: string;
+  pose: Pose;
+  /** Screen pixels per drawing pixel. */
+  scale?: number;
+}
+const { who, pose, scale = 1 } = Astro.props;
+const sheet = new Set([...raw.matchAll(/<symbol id="(\w+)"/g)].map((m) => m[1]!));
+const name = drawing(sheet, who, pose);
+const UNKNOWN = pixels([".#####.", "##...##", "....##.", "...##..", "...##..", ".......", "...##.."]);
+---
+{name
+  ? <span class:list={{ spent: pose === "beaten" && name === who }}><Sprite name={name} scale={scale} /></span>
+  : <svg class="unknown" viewBox="-2 -2 11 11" width={33 * scale} height={33 * scale} shape-rendering="crispEdges" aria-hidden="true"><path d={UNKNOWN} /></svg>}
+<style>
+  span { display: block; flex: none; }
+  /* Beaten, with no drawing of it on the ground. */
+  .spent { filter: grayscale(1) brightness(.7); }
+  .unknown { flex: none; background: var(--panel); outline: 2px dashed var(--bone-dim); outline-offset: -2px; }
+  path { fill: var(--bone-dim); }
+</style>

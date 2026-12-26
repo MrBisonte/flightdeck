@@ -73,7 +73,7 @@ claims to check.
 
 That one decision separates a page that went quiet from a page that was wrong.
 It is how the pipeline sorts 20 stalls in a background tab from the 1 stall
-that throttling does not explain.
+that nothing explains.
 
 ## What it answers
 

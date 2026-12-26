@@ -1,6 +1,226 @@
 ---
+import Band from "../components/Band.astro";
+import Chart from "../components/Chart.astro";
+import DataTable from "../components/DataTable.astro";
+import Num from "../components/Num.astro";
+import Sprite from "../components/Sprite.astro";
+import Sql from "../components/Sql.astro";
+import Stat from "../components/Stat.astro";
+import Balance from "../components/trust/Balance.astro";
+import Clocks from "../components/trust/Clocks.astro";
+import Privacy from "../components/trust/Privacy.astro";
 import Base from "../layouts/Base.astro";
+import { loadQueries } from "../lib/queries.ts";
+import { LINKS, url } from "../lib/site.ts";
+import { drawClocks, drawSilences, source } from "../lib/trust.ts";
+
+const {
+  records, one_run, clock_lanes, skew, refusals, copy_job, flags, unknown, silences, silence_total, losses, counter,
+} = await loadQueries("trust");
+
+const SECTIONS = [
+  ["clocks", "Clocks"], ["refused", "Refused"], ["flagged", "Flagged"], ["gaps", "Silences"], ["privacy", "Privacy"], ["method", "Method"],
+];
 ---
-<Base title="Trust" description="Trust page of flightdeck.">
-  <div class="wrap"><h1>Trust</h1><p class="lede">This page has no content yet.</p></div>
+<Base title="Trust" description="How flightdeck checks its data: refused records, clocks, silences, privacy and the tests behind each number.">
+  <div class="wrap top">
+    <h1>Every record is accepted, or refused with a reason</h1>
+    <p class="lede">While somebody plays, the browser sends about one record a second. The pipeline checks each record against a contract. The two results must add up.</p>
+    <Balance records={records} />
+    <p class="lede">If the sum fails, <a href={source(".github/workflows/ci.yml")}>the build stops</a> before it publishes. The site that is online stays as it was.</p>
+    <Sql query={records} />
+    <nav aria-label="Sections of this page">
+      <ul>{SECTIONS.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}</ul>
+    </nav>
+  </div>
+
+  <Band ground="plain" id="clocks" title="Four clocks, and each one answers a different question">
+    <p class="lede">The server writes one clock on each record. The other three come from the player's side, so the pipeline reads them as claims.</p>
+    <Clocks />
+
+    {one_run.rows.length > 0 && (
+      <div class="example">
+        <h3>The wrong clock gives the wrong score</h3>
+        <p class="lede">This is one real run of the <Num from={one_run} column="hero" />. The server clock goes on while the game is paused or its tab is in the background.</p>
+        <Chart
+          query={clock_lanes}
+          title="One run on two clocks"
+          alt="Two bars for one run. The server clock runs from start to end. The game clock runs only in some parts of it."
+          draw={drawClocks(clock_lanes)}
+          legend={[{ label: "Server clock runs", color: "--crow" }, { label: "Game clock runs", color: "--ice" }, { label: "Clock stands still", color: "--line" }]}
+        />
+        <div class="columns rates">
+          <Stat from={one_run} column="kills_per_server_minute" digits={2} label="Wrong: kills a minute on the server clock">
+            <Num from={one_run} column="kills" /> kills in <Num from={one_run} column="server_minutes" digits={1} unit="min" />, pauses included.
+          </Stat>
+          <Stat from={one_run} column="kills_per_game_minute" digits={2} label="Right: kills a minute on the game clock">
+            <Num from={one_run} column="kills" /> kills in <Num from={one_run} column="game_minutes" digits={1} unit="min" /> of play.
+          </Stat>
+        </div>
+        <p class="lede">The game sends its own clock with each record. The rates in the published tables use the time on that clock.</p>
+        <Sql query={one_run} />
+      </div>
+    )}
+
+    <div class="example">
+      <h3>The browser clock is a claim, so the pipeline measures it</h3>
+      <p class="lede">The table shows how far the two clocks are apart when a record arrives. A player can set a clock wrong. A computer that sleeps can hold a record for hours. The server gets it when the computer wakes, so then both clocks are right.</p>
+      <DataTable
+        query={skew}
+        caption="Distance between the server clock and the browser clock"
+        columns={[
+          { key: "game_served_from", label: "Game opened from" },
+          { key: "usual", label: "Usual" },
+          { key: "largest", label: "Largest" },
+        ]}
+      />
+      <p class="lede">A kill has only the browser time. The pipeline adds this difference before it looks for the run of the kill. An early version did not, and a browser five seconds slow lost every kill. <a href={source("docs/defect-log.md")}>The defect log has the case</a>.</p>
+      <Sql query={skew} />
+    </div>
+  </Band>
+
+  <Band ground="plain" id="refused" title="A refused record keeps its reason">
+    <p class="lede">A refused record leaves every table and every number. It goes to a public list, so a reader can judge what is missing.</p>
+    {refusals.rows.length === 0
+      ? <p class="card">This build refused no record.</p>
+      : <ul class="reasons">
+          {refusals.rows.map((_, row) => (
+            <li class="refused">
+              <p class="count"><Num from={refusals} column="records" row={row} /></p>
+              <div>
+                <p><Num from={refusals} column="why" row={row} /></p>
+                <p class="dim"><code><Num from={refusals} column="reason" row={row} /></code>, <Num from={refusals} column="share" row={row} digits={3} unit="%" /> of all records</p>
+              </div>
+            </li>
+          ))}
+        </ul>}
+    <p class="lede"><b>Before the pipeline.</b> A daily job copies recordings from the game server. It refuses a whole recording when, for example, nothing says that the player saw the notice. <Num from={copy_job} column="last_copy" /></p>
+    <Sql query={refusals} />
+  </Band>
+
+  <Band ground="plain" id="flagged" title="A new value gets a flag, not a refusal">
+    <p class="lede">The game can add a boss before the contract knows it. That record is not broken, so it stays in every number.</p>
+    <ul class="rules">
+      <li><span>A boss that the contract names</span><b class="yes">accepted</b></li>
+      <li><span>A boss that the contract does not name</span><b class="flag">accepted, with a flag</b></li>
+      <li><span>A record with no arrival time</span><b class="no">refused</b></li>
+    </ul>
+    {unknown.rows.length === 0
+      ? <div class="card none">
+          <Sprite name="guard" scale={2} />
+          <div>
+            <h3>No flag in this build</h3>
+            <p>The contract names every hero, boss, map, mode, screen, alarm and game event in these records. When the game adds one, it shows here.</p>
+          </div>
+        </div>
+      : <div class="card">
+          <h3><Num from={flags} column="records" /> <Num from={flags} column="sentence" /></h3>
+          <DataTable
+            query={unknown}
+            caption="Values that the contract does not name, most records first"
+            columns={[
+              { key: "field", label: "Field" }, { key: "value", label: "Value" }, { key: "records", label: "Records" },
+              { key: "last_seen", label: "Last seen" },
+            ]}
+          />
+          <p class="lede">Each row is a task: add the value to the contract, or correct the game.</p>
+        </div>}
+    <Sql query={unknown} />
+  </Band>
+
+  <Band ground="plain" id="gaps" title="A silence is a question, so the page counts them all">
+    <p class="lede">A record should arrive each second. <Num from={silence_total} column="silences" /> <Num from={silence_total} column="sentence" /> <Num from={silence_total} column="open_question" /></p>
+    <Chart
+      query={silences}
+      title="Silences by cause and length"
+      alt="A grid of circles. Each row is a cause and each column is a length. A larger circle means more silences."
+      draw={drawSilences(silences, "No explanation")}
+      legend={[{ label: "Explained", color: "--crow" }, { label: "Not explained", color: "--gold" }]}
+    />
+    <p class="lede">A browser slows the timer of a hidden tab to about once a minute. A computer that sleeps stops it. Without a cause of this kind, a silence stays open.</p>
+
+    <div class="columns">
+      <article class="card">
+        <h3>A lost event leaves a hole</h3>
+        <svg class="holes" viewBox="0 0 208 32" role="img" aria-label="Six numbered events. The fourth is missing, so there is a hole.">
+          {[1, 2, 3, 4, 5, 6].map((n, i) => (
+            <g transform={`translate(${i * 35} 0)`}>
+              <rect x="1" y="1" width="30" height="30" fill={n === 4 ? "none" : "var(--crow)"} stroke={n === 4 ? "var(--refused)" : "var(--crow)"} stroke-width="2" />
+              {n !== 4 && <text x="16" y="22" text-anchor="middle">{n}</text>}
+            </g>
+          ))}
+        </svg>
+        <p>The game numbers its events. <Num from={losses} column="received" /> arrived. <Num from={losses} column="lost" /></p>
+        <p class="dim">This check cannot see an event lost before the first one or after the last one of a page.</p>
+        <Sql query={losses} />
+      </article>
+      <article class="card">
+        <h3>Two counts of the same crows</h3>
+        <ul class="versus"><li><Sprite name="crow1" scale={2} />on the screen</li><li><Sprite name="crow_down" scale={2} />in the events</li></ul>
+        <p>The screen of the game counts the crows that die. The events list each one. The two are equal on <Num from={counter} column="equal_runs" /> of <Num from={counter} column="runs" /> runs.</p>
+        <Sql query={counter} />
+      </article>
+    </div>
+  </Band>
+
+  <Band ground="plain" id="privacy" title="The public files hold the play, not the player">
+    <p class="lede">The format has no field for a name, an email or an IP address. The copy from the game server then builds each record again, and keeps only what this list allows.</p>
+    <Privacy />
+    <p class="lede dim">This list is for the copies from the game server. The first recordings, made by the author, are part of the source code. They went through another filter. It keeps the error messages, and in one file the page load id and the page address.</p>
+    <h3 class="delete">How a player has a recording deleted</h3>
+    <ol class="steps">
+      <li><b>The code</b> The notice in the game shows a code of eight characters.</li>
+      <li><b>The request</b> The player opens <a href={`${LINKS.source}/issues`}>an issue</a> with this code.</li>
+      <li><b>The delete</b> The recording leaves the public files. The code is blocked, so no later copy brings it back.</li>
+      <li><b>The site</b> The next build shows the site without it. A build runs each day.</li>
+    </ol>
+    <p class="lede">The copy does not publish the code. It publishes a tag that nobody can turn back into the code without a secret key. A copy that somebody downloaded before the delete is out of reach. <a href={source("docs/recordings.md")}>Read the full rules</a>.</p>
+  </Band>
+
+  <Band ground="plain" id="method" title="The checks have checks">
+    <ul class="checks">
+      <li><h3>The contract follows the game</h3><p>The game publishes a list of its own heroes, bosses, maps and events. A daily job compares it with <a href={source("contracts/game_schema.json")}>the copy in the contract</a>, and fails on a difference.</p></li>
+      <li><h3>A number matches its query</h3><p><a href={source("web/test/site.test.ts")}>A test</a> runs each query again and compares it with the page. It also fails on a number that has no query.</p></li>
+      <li><h3>Faults stay on record</h3><p><a href={source("docs/defect-log.md")}>The defect log</a> has each fault found in this project, its cause, and what found it.</p></li>
+      <li><h3>The rules are public</h3><p><a href={source("contracts/flight_log.yml")}>The contract</a> and <a href={source("pipeline/10_typed.sql")}>the SQL that applies it</a> are in the source code.</p></li>
+    </ul>
+    <a class="go alt" href={url("/explore#run")}>Query the data yourself</a>
+  </Band>
 </Base>
+<style>
+  .top { padding-top: 34px; }
+  h1 { max-width: 34ch; }
+  .lede { text-wrap: pretty; }
+  nav { margin-top: 30px; }
+  nav ul { display: flex; flex-wrap: wrap; gap: 8px; }
+  nav a { display: block; padding: 10px 14px; border: 2px solid var(--line); font: 700 16px/1.3 var(--term); text-decoration: none; }
+  nav a:hover { background: var(--selected); }
+  :global(#main section) { border-top: 2px solid var(--line); margin-top: 24px; }
+  .example { margin-top: 52px; }
+  .rates { margin-top: 22px; }
+  .example :global(.table) { max-width: 760px; }
+  .example :global(td + td) { white-space: nowrap; }
+  .rates > :global(:first-child .value) { color: var(--refused); }
+  code { font: 16px/1.4 var(--code); overflow-wrap: anywhere; }
+  .reasons { display: grid; gap: 12px; margin-top: 22px; }
+  .reasons li { display: grid; grid-template-columns: minmax(28px, auto) minmax(0, 1fr); gap: 16px; align-items: center; padding: 14px 18px; }
+  .count { font: 700 30px/1.1 var(--term); color: var(--refused); text-align: right; }
+  .rules { margin: 22px 0; max-width: 760px; }
+  .rules li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 11px 0; border-top: 1px solid var(--rule); }
+  .rules b { font-family: var(--term); }
+  .yes { color: var(--phosphor); }
+  .flag { color: var(--gold); }
+  .no { color: var(--refused); }
+  .none { display: flex; gap: 24px; align-items: center; }
+  .holes { width: 208px; max-width: 100%; margin: 18px 0; }
+  .holes text { font: 700 16px var(--term); fill: #000; }
+  .versus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; margin: 18px 0; }
+  .versus li { display: flex; align-items: center; gap: 12px; }
+  .card .dim { margin-top: 8px; }
+  .delete { margin-top: 44px; }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 14px; margin-top: 18px; }
+  .steps li { border: 2px solid var(--line); background: var(--panel); padding: 14px 16px; }
+  .steps b { display: block; font: 700 18px/1.4 var(--term); color: var(--phosphor); }
+  .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 26px 40px; margin-top: 24px; }
+  .checks p { margin-top: 6px; }
+</style>

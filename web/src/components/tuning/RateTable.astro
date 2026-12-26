@@ -1,0 +1,105 @@
+---
+/**
+ * The rows of a query as a table with a bar under each rate. An outlined bar is a rate from too few
+ * runs or fights, and the first column that uses that sample says so in words.
+ */
+import Num from "../Num.astro";
+import TooFew from "./TooFew.astro";
+import { barScale, barWidth } from "../../lib/tuning.ts";
+import type { NumberFormat } from "../../lib/format.ts";
+import { cell, type Query } from "../../lib/queries.ts";
+
+interface Column extends NumberFormat {
+  key: string;
+  label: string;
+  /** The column with the text under the value. It stands alone when there is no value. */
+  note?: string;
+  /** The column that says `too few`, `enough` or `none` for this value. */
+  sample?: string;
+  /** Draws a bar: `share` is out of 100, `rate` is out of the largest value in the column. */
+  bar?: "share" | "rate";
+  /** The colour of the bar, as a token. */
+  color?: `--${string}`;
+}
+interface Props {
+  query: Query;
+  /** What the table shows. A screen reader reads it first. */
+  caption: string;
+  /** The column that names the row, with an optional text under it. */
+  name: { key: string; label: string; note?: string };
+  columns: Column[];
+  /** The column whose equal values belong together, for example `hero`. */
+  group?: string;
+  /** On a phone, `cards` stacks each row. `scroll` keeps the columns in a box that scrolls, for many rows to compare. */
+  narrow?: "cards" | "scroll";
+}
+const { query, caption, name, columns, group, narrow = "cards" } = Astro.props;
+const region = narrow === "scroll" ? { tabindex: 0, role: "region", "aria-label": caption } as const : {};
+const scales = columns.map((c) => (c.bar ? barScale(query, c.key, c.bar) : 0));
+const tagged = new Set(columns.filter((c, i) => c.sample && columns.findIndex((d) => d.sample === c.sample) === i));
+const isFew = (c: Column, row: number) => c.sample !== undefined && cell(query, c.sample, row) === "too few";
+const startsGroup = (row: number) => group !== undefined && row > 0 && cell(query, group, row) !== cell(query, group, row - 1);
+---
+<div class={narrow} {...region}>
+<table class="rates" role="table" data-query={query.id}>
+  <caption>{caption}</caption>
+  <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{name.label}</th>{columns.map((c) => <th scope="col" role="columnheader">{c.label}</th>)}</tr></thead>
+  <tbody role="rowgroup">
+    {query.rows.map((_, row) => (
+      <tr role="row" class:list={{ starts: startsGroup(row) }}>
+        <th scope="row" role="rowheader">
+          <Num from={query} column={name.key} row={row} />
+          {name.note && <span class="note"><Num from={query} column={name.note} row={row} /></span>}
+        </th>
+        {columns.map((c, i) => {
+          const value = cell(query, c.key, row);
+          const few = isFew(c, row);
+          return (
+            <td role="cell" data-label={c.label}>
+              {(value !== null || !c.note) && <span class:list={["value", { few, words: typeof value !== "number" }]}><Num from={query} column={c.key} row={row} digits={c.digits} unit={c.unit} /></span>}
+              {c.note && <span class="note"><Num from={query} column={c.note} row={row} /></span>}
+              {tagged.has(c) && <span class="tag"><TooFew from={query} sample={c.sample!} row={row} /></span>}
+              {c.bar && typeof value === "number" && (
+                <span class:list={["track", c.bar]}><i class:list={{ few }} style={`width:${barWidth(value, scales[i]!)};--ink:var(${c.color ?? "--crow"})`} /></span>
+              )}
+            </td>
+          );
+        })}
+      </tr>
+    ))}
+  </tbody>
+</table>
+</div>
+<style>
+  .rates { width: 100%; margin-top: 20px; border-collapse: collapse; font-size: 16px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  caption { text-align: left; color: var(--bone-dim); padding-bottom: 8px; }
+  th, td { padding: 8px 20px 10px 0; text-align: left; vertical-align: top; font-weight: 400; }
+  :is(th, td):last-child { padding-right: 0; }
+  thead th { color: var(--bone-dim); vertical-align: bottom; padding-block: 0 6px; }
+  tbody tr { border-top: 1px solid var(--rule); }
+  tbody tr.starts { border-top: 2px solid var(--line); }
+  tbody th { font: 700 17px/1.35 var(--term); overflow-wrap: anywhere; min-width: 15ch; }
+  .value { font-weight: 600; font-size: 18px; margin-right: 8px; }
+  .value:is(.few, .words) { font-weight: 400; }
+  .value.words { font-size: 16px; }
+  td .note { margin-right: 8px; }
+  .note { color: var(--bone-dim); font: 400 16px/1.4 var(--read); }
+  td { white-space: nowrap; }
+  tbody th .note { display: block; overflow-wrap: anywhere; }
+  .track { display: block; height: 10px; margin-top: 6px; max-width: 170px; }
+  .track.share { background: linear-gradient(var(--line) 0 0) 0 100% / 100% 1px no-repeat; }
+  i { display: block; height: 10px; background: var(--ink); }
+  i.few { background: none; box-shadow: inset 0 0 0 2px var(--ink); }
+  .scroll { margin-top: 0; }
+  @media (max-width: 1160px) { .tag { display: block; } }
+  @media (max-width: 960px) {
+    .scroll tbody th { position: sticky; left: 0; background: var(--title); min-width: 116px; max-width: 116px; padding-right: 10px; }
+    .scroll .track { min-width: 90px; }
+    .cards :is(table, caption, tbody) { display: block; }
+    .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .cards tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 18px; padding: 14px 0 18px; }
+    .cards tbody th { grid-column: 1 / -1; }
+    .cards tbody :is(th, td) { padding: 0; min-width: 0; white-space: normal; }
+    .cards td::before { content: attr(data-label); display: block; color: var(--bone-dim); font-size: 15px; }
+  }
+</style>

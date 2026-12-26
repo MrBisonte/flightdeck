@@ -1,0 +1,17 @@
+---
+/** The words "too few" in a box, when the sample column of a row says so. */
+import Num from "../Num.astro";
+import { cell, type Query } from "../../lib/queries.ts";
+
+interface Props {
+  from: Query;
+  /** The column that says `too few`, `enough` or `none`. */
+  sample: string;
+  row?: number;
+}
+const { from, sample, row = 0 } = Astro.props;
+---
+{cell(from, sample, row) === "too few" && <span class="tag"><Num from={from} column={sample} row={row} /></span>}
+<style>
+  .tag { display: inline-block; padding: 0 6px; border: 1px solid var(--gold); color: var(--gold); font: 700 14px/1.4 var(--term); white-space: nowrap; }
+</style>

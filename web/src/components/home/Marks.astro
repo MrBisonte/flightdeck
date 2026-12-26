@@ -1,0 +1,21 @@
+---
+/** A count as a field of drawings. The query decides how many, so the field stays small. */
+import Sprite from "../Sprite.astro";
+
+interface Props {
+  count: number;
+  /** `bolt` is a shot of the wizard. The others lie down, because the hero killed them. */
+  kind: "bolt" | "crow" | "skeleton" | "soldier";
+}
+const { count, kind } = Astro.props;
+const SPRITES = { crow: "crow_down", skeleton: "skel_down", soldier: "guard" } as const;
+const marks = Array.from({ length: count });
+---
+<div class:list={["marks", kind]} aria-hidden="true">
+  {marks.map(() => kind === "bolt" ? <i /> : <Sprite name={SPRITES[kind]} />)}
+</div>
+<style>
+  .marks { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 4px; }
+  .bolt { gap: 4px; }
+  i { width: 12px; height: 12px; background: linear-gradient(#fff 0 0) 0 0 / 4px 4px no-repeat var(--bolt); }
+</style>

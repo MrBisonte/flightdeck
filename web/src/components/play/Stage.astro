@@ -1,0 +1,35 @@
+---
+/** One map: the share of the runs that reached it, drawn with its own ground. */
+import type { Query } from "../../lib/queries.ts";
+import Num from "../Num.astro";
+
+interface Props {
+  maps: Query;
+  row: number;
+}
+const { maps, row } = Astro.props;
+const map = maps.rows[row]!;
+---
+<li>
+  <div class="name">
+    <h3><Num from={maps} column="map" row={row} /></h3>
+    <p class="dim"><Num from={maps} column="about" row={row} /></p>
+  </div>
+  <div>
+    <div class:list={["road", { empty: map.runs_reached === 0 }]}><div class:list={["ground", String(map.map_key)]} style={`width:${map.reached_pct ?? 0}%`}></div></div>
+    <p><b><Num from={maps} column="reached_text" row={row} /></b> {map.length_text !== null && <span class="dim"><Num from={maps} column="length_text" row={row} /></span>}</p>
+    <p><Num from={maps} column="endings" row={row} /></p>
+  </div>
+</li>
+<style>
+  li { display: grid; grid-template-columns: 190px 1fr; gap: 8px 24px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line); }
+  .road { height: 64px; background: repeating-linear-gradient(90deg, var(--rule) 0 6px, transparent 6px 14px) 0 100% / 100% 2px no-repeat; margin-bottom: 6px; }
+  .empty { height: 14px; }
+  .ground { height: 100%; background: var(--bone-dim); image-rendering: pixelated; }
+  .forest { background: url("../../assets/tiles/forest.png") 0 -56px / 1280px 160px; }
+  .castle { background: url("../../assets/tiles/castle.png") 0 0 / 1280px 64px; }
+  .maze { background: url("../../assets/tiles/maze.png") 0 0 / 1280px 64px; }
+  .bastion { background: url("../../assets/tiles/bastion.png") 0 0 / 1280px 64px; }
+  b { font-family: var(--term); }
+  @media (max-width: 760px) { li { grid-template-columns: 1fr; } }
+</style>

@@ -7,12 +7,13 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
-import { ENGINE } from "../src/lib/wasm.ts";
+import { ENGINE, publishView } from "../src/lib/wasm.ts";
 
 export interface Job {
   curated: string;
   relations: string[];
-  queries: { id: string; sql: string }[];
+  /** `remake` is a relation to publish again before the query, as the page does. */
+  queries: { id: string; sql: string; remake?: string }[];
 }
 
 const { curated, relations, queries } = JSON.parse(await text(process.stdin)) as Job;
@@ -26,14 +27,16 @@ db.open(ENGINE);
 const connection = db.connect();
 for (const name of relations) {
   db.registerFileBuffer(`${name}.parquet`, new Uint8Array(readFileSync(join(curated, `${name}.parquet`))));
-  connection.query(`CREATE VIEW "${name}" AS FROM read_parquet('${name}.parquet')`);
+  await publishView((sql) => connection.query(sql), name);
 }
-const results = queries.map(({ id, sql }) => {
+const results = [];
+for (const { id, sql, remake } of queries) {
   try {
-    return { id, rows: connection.query(sql).toArray().map((r: { toJSON(): unknown }) => r.toJSON()) };
+    if (remake) await publishView((s) => connection.query(s), remake);
+    results.push({ id, rows: connection.query(sql).toArray().map((r: { toJSON(): unknown }) => r.toJSON()) });
   } catch (error) {
-    return { id, error: String(error) };
+    results.push({ id, error: String(error) });
   }
-});
+}
 process.stdout.write(JSON.stringify(results, (_, v) => (typeof v === "bigint" ? Number(v) : v)));
 process.exit(0);

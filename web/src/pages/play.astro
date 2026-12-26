@@ -1,6 +1,237 @@
 ---
+import * as Plot from "@observablehq/plot";
+import Band from "../components/Band.astro";
+import BigNumber from "../components/BigNumber.astro";
+import Chart from "../components/Chart.astro";
+import DataTable from "../components/DataTable.astro";
+import Num from "../components/Num.astro";
+import Board from "../components/play/Board.astro";
+import Boss from "../components/play/Boss.astro";
+import Fighter from "../components/play/Fighter.astro";
+import Hero from "../components/play/Hero.astro";
+import Replay from "../components/play/Replay.astro";
+import Stage from "../components/play/Stage.astro";
+import Sprite from "../components/Sprite.astro";
+import Sql from "../components/Sql.astro";
 import Base from "../layouts/Base.astro";
+import type { Draw } from "../lib/chart.ts";
+import { pixels } from "../lib/play.ts";
+import { cell, loadQueries, type Row } from "../lib/queries.ts";
+import { LINKS, url } from "../lib/site.ts";
+
+const q = await loadQueries("play");
+const played = q.heroes.rows.flatMap((r, row) => (Number(r.runs) > 0 ? [row] : []));
+const unplayed = q.heroes.rows.flatMap((r, row) => (Number(r.runs) > 0 ? [] : [row]));
+
+const SKULL = pixels(["..#####..", ".#######.", "#########", "#..###..#", "#..###..#", "####.####", ".#######.", "..#.#.#.."]);
+
+const drawSizes = (rows: Row[]): Draw => (size) => ({
+  height: 220,
+  marginLeft: 44,
+  marginRight: 0,
+  marginBottom: 42,
+  x: { label: "Kills in the group", ticks: size === "wide" ? 12 : 6, tickFormat: "d" },
+  y: { label: "Kills", grid: true, ticks: 3 },
+  marks: [
+    Plot.rectY(rows, {
+      x1: (r) => r.kills_in_group - 0.5, x2: (r) => r.kills_in_group + 0.5, y: "kills",
+      fill: "var(--crow)", insetLeft: 1, insetRight: 1, title: (r) => `${r.kills} kills in groups of ${r.kills_in_group}`,
+    }),
+    Plot.ruleY([0]),
+  ],
+});
 ---
-<Base title="Play" description="Play page of flightdeck.">
-  <div class="wrap"><h1>Play</h1><p class="lede">This page has no content yet.</p></div>
+<Base title="Play" description="What happened in the recorded runs of Crow Archer: a replay, the best runs, the heroes, the bosses and the maps.">
+  <div class="opening">
+    <div class="wrap">
+      <div class="screen">
+        <h1>What happened in the recorded runs</h1>
+        <div class="totals">
+          <p><BigNumber from={q.totals} column="runs" /><span><Num from={q.totals} column="runs_word" /></span></p>
+          <p><BigNumber from={q.totals} column="minutes" /><span><Num from={q.totals} column="minutes_word" /></span></p>
+          <p><BigNumber from={q.totals} column="kills" /><span><Num from={q.totals} column="kills_word" /></span></p>
+        </div>
+        <p class="lede">Crow Archer is a browser game. A run starts when a player enters it, and ends with a death, a win, a return to the menu or a closed page.</p>
+        <a class="go" href={LINKS.game}>Play Crow Archer</a>
+      </div>
+    </div>
+    <div class="march" aria-hidden="true">
+      <div class="wrap">
+        <div class="party"><Sprite name="archer_draw" scale={2} /><Sprite name="wizard_draw" scale={2} /><Sprite name="ranger" scale={2} /><Sprite name="sapper" scale={2} /></div>
+        <div class="flock"><Sprite name="crow0" scale={2} /><Sprite name="crow1" scale={2} /><Sprite name="crow2" scale={2} /></div>
+        <div class="king"><Sprite name="crowking" scale={2} /></div>
+      </div>
+    </div>
+  </div>
+
+  <Band ground="plain" id="replay" title="Watch the best run of each hero">
+    {q.replay_runs.rows.length === 0 ? <p class="lede">No run is on record yet.</p> : (
+      <div class="chooser">
+        <fieldset>
+          <legend>The run with the most kills of each hero. Choose one.</legend>
+          {q.replay_runs.rows.map((r, row) => (
+            <label>
+              <input type="radio" name="run" value={row} checked={row === 0} data-choose-run />
+              <span class="pick">
+                <span class="face"><Fighter who={String(r.hero_key)} pose="portrait" /></span>
+                <span><b><Num from={q.replay_runs} column="hero" row={row} /></b><Num from={q.replay_runs} column="kills_text" row={row} />, <Num from={q.replay_runs} column="ending" row={row} /><small><Num from={q.replay_runs} column="day" row={row} /></small></span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <ul class="key">
+          <li><i class="boss"></i>Boss fight</li>
+          <li><i class="pause"></i>Pause or choice of a reward</li>
+          <li><i class="tick"></i>One or more kills</li>
+          <li><b aria-hidden="true">?</b>A boss with no drawing yet</li>
+        </ul>
+        {q.replay_runs.rows.map((_, row) => <Replay runs={q.replay_runs} replay={q.replay} row={row} />)}
+        <p class="dim small">The time is minutes and seconds. A pause or a gap longer than <span data-fixed>5</span> seconds counts as <span data-fixed>5</span>. Health arrives once a second, so the last hit is often missing.</p>
+      </div>
+      <Sql query={q.replay} />
+    )}
+  </Band>
+
+  <Band ground="castle" id="runs" title="The best runs, three ways">
+    <div class="columns">
+      <Board boards={q.boards} board="most kills" note="Crows, skeletons and soldiers." empty="No run is on record yet.">Most kills</Board>
+      <Board boards={q.boards} board="fastest to 50" note="Pauses count. A short bar is better." empty="No run has reached this yet.">Fastest to <span data-fixed>50</span> crows</Board>
+      <Board boards={q.boards} board="best rate" note="Pauses do not count." empty="No run has a kill yet.">Kills per minute</Board>
+    </div>
+    <details>
+      <summary>Show every figure of the top runs</summary>
+      <DataTable query={q.top_runs} caption="The runs with the most kills, ten at most" columns={[
+        { key: "place", label: "Place" }, { key: "hero", label: "Hero" }, { key: "day", label: "Day" },
+        { key: "kill_events", label: "Kills" }, { key: "crow_kills", label: "Crows" }, { key: "skeleton_kills", label: "Skeletons" }, { key: "soldier_kills", label: "Soldiers" },
+        { key: "kills_per_min", label: "Kills a minute", digits: 1 }, { key: "t_50_kills_s", label: "To fifty crows", unit: "s" }, { key: "sim_active_s", label: "Played", unit: "s" },
+        { key: "last_map", label: "Last map" }, { key: "ending", label: "Ending" },
+      ]} />
+    </details>
+    <Sql query={q.boards} />
+  </Band>
+
+  <Band ground="lair" id="heroes">
+    <Fragment slot="title"><Num from={q.hero_count} column="title" /></Fragment>
+    <p class="lede">The thick bar is kills, on one scale for all heroes. A thin green bar is the share of the runs that used the action.</p>
+    <div class="heroes">{played.map((row) => <Hero heroes={q.heroes} actions={q.actions} row={row} />)}</div>
+    {unplayed.length > 0 && (
+      <div class="waiting">
+        {unplayed.map((row) => <div class="card"><div class="shadow"><Fighter who={String(q.heroes.rows[row]!.hero_key)} pose="portrait" scale={2} /></div><h3><Num from={q.heroes} column="hero" row={row} /></h3><p>No recorded run yet</p></div>)}
+      </div>
+    )}
+    <details>
+      <summary>What the counts leave out</summary>
+      <DataTable query={q.action_notes} caption="Actions with a limit on what the log shows" />
+    </details>
+    <Sql query={q.actions} />
+  </Band>
+
+  <Band ground="castle" id="bosses">
+    <Fragment slot="title"><Num from={q.fights} column="title" /></Fragment>
+    {q.replay_runs.rows.length > 0 && <p class="lede"><Num from={q.fights} column="runs_text" /> fought a boss.</p>}
+    <ul class="rows">{q.bosses.rows.map((_, row) => <Boss bosses={q.bosses} row={row} />)}</ul>
+    <Sql query={q.bosses} />
+  </Band>
+
+  <Band ground="bastion" id="stages">
+    <Fragment slot="title"><Num from={q.past_first} column="title" /></Fragment>
+    <p class="lede">The length of the ground is the share of all runs that got to the map.</p>
+    <ul class="rows">{q.maps.rows.map((_, row) => <Stage maps={q.maps} row={row} />)}</ul>
+    <Sql query={q.maps} />
+  </Band>
+
+  <Band ground="lair" id="kills">
+    <Fragment slot="title"><Num from={q.groups} column="title" /></Fragment>
+    {cell(q.groups, "marks") !== null && (
+      <div class="skulls" aria-hidden="true">{Array.from({ length: Number(cell(q.groups, "marks")) }, () => <svg viewBox="0 0 9 8" width="27" height="24" shape-rendering="crispEdges"><path d={SKULL} /></svg>)}</div>
+      <p><Num from={q.groups} column="about" /></p>
+    )}
+    <div class="columns">
+      <article class="card">
+        <h3>A burst is one hit</h3>
+        <p>A burst is a group of kills in which each one follows the one before within <span data-fixed>50</span> milliseconds.</p>
+        {q.burst_sizes.rows.length > 0 && (
+          <p class="share"><Num from={q.groups} column="multi_kills_pct" row={0} digits={0} unit="%" /></p>
+          <p>of all kills came in a burst of two or more.</p>
+          <Chart query={q.burst_sizes} title="Kills by the size of the burst" alt="Bars. Each bar is the number of kills that came in bursts of that size." draw={drawSizes(q.burst_sizes.rows)} />
+        )}
+      </article>
+      <article class="card">
+        <h3>A streak keeps going</h3>
+        <p>A streak is a group of kills in which each one follows the one before within <span data-fixed>1</span> second.</p>
+        {q.streak_sizes.rows.length > 0 && (
+          <p class="share"><Num from={q.groups} column="multi_kills_pct" row={1} digits={0} unit="%" /></p>
+          <p>of all kills came in a streak of two or more. <Num from={q.groups} column="title" row={1} />.</p>
+          <Chart query={q.streak_sizes} title="Kills by the size of the streak" alt="Bars. Each bar is the number of kills that came in streaks of that size." draw={drawSizes(q.streak_sizes.rows)} />
+        )}
+      </article>
+    </div>
+    {q.hero_groups.rows.length > 0 && (
+      <DataTable query={q.hero_groups} caption="Bursts and streaks of each hero" columns={[
+        { key: "hero", label: "Hero" }, { key: "biggest_burst", label: "Biggest burst" }, { key: "kills_per_burst", label: "Kills a burst", digits: 2 },
+        { key: "longest_streak", label: "Longest streak" }, { key: "kills_per_streak", label: "Kills a streak", digits: 2 },
+      ]} />
+    )}
+    <a class="go" href={LINKS.game}>Beat these runs</a> <a class="go alt" href={url("/tuning#bosses")}>How the fights are balanced</a>
+  </Band>
 </Base>
+<script>
+  import "../scripts/play.ts";
+</script>
+<style>
+  .totals { display: flex; flex-wrap: wrap; gap: 18px 48px; margin-top: 22px; }
+  .totals p > span:last-child { display: block; margin-top: 6px; font: 700 18px/1.3 var(--term); }
+  .march { position: relative; height: 160px; margin-top: 24px; background: url("../assets/tiles/forest.png") 50% 0 / 1280px 160px; image-rendering: pixelated; }
+  .march .wrap { position: relative; height: 100%; }
+  .party { position: absolute; left: 0; bottom: 36px; display: flex; align-items: end; gap: 26px; }
+  .flock { position: absolute; right: 200px; top: 14px; display: flex; gap: 30px; }
+  .flock > :global(:nth-child(2)) { margin-top: 34px; }
+  .king { position: absolute; right: 0; top: 30px; }
+
+  fieldset { border: 0; margin: 12px 0 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  legend { padding: 0; margin-bottom: 12px; }
+  label { position: relative; display: block; cursor: pointer; }
+  label input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .pick { display: grid; grid-template-columns: 48px 1fr; gap: 10px; height: 100%; padding: 10px; border: 2px solid var(--line); background: var(--panel); font-size: 16px; line-height: 1.35; }
+  .pick .face { overflow: hidden; }
+  .pick b { display: block; font: 700 18px/1.3 var(--term); }
+  .pick small { display: block; font-size: 15px; color: var(--bone-dim); }
+  label:hover .pick { border-color: var(--bone-dim); }
+  input:checked + .pick { border-color: var(--phosphor); background: var(--selected); }
+  input:focus-visible + .pick { outline: 3px solid var(--gold); outline-offset: 3px; }
+  .key { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 18px 0 14px; font-size: 16px; }
+  .key i { display: inline-block; width: 18px; height: 14px; margin-right: 8px; vertical-align: -2px; }
+  .key .boss { background: rgb(255 210 60 / .13); box-shadow: inset 0 3px var(--gold); }
+  .key .pause { background: repeating-linear-gradient(135deg, rgb(185 175 149 / .38) 0 2px, transparent 2px 8px); }
+  .key .tick { width: 2px; margin-inline: 8px 16px; background: var(--bone); }
+  .key b { margin-right: 8px; color: var(--bone-dim); }
+  .small { font-size: 16px; margin-top: 18px; max-width: 80ch; }
+  /* A browser without :has shows every run, one under the other. The query has five at most. */
+  @supports selector(:has(*)) {
+    .chooser > :global(.replay) { display: none; }
+    .chooser:has(label:nth-of-type(1) input:checked) > :global(.replay:nth-of-type(1)),
+    .chooser:has(label:nth-of-type(2) input:checked) > :global(.replay:nth-of-type(2)),
+    .chooser:has(label:nth-of-type(3) input:checked) > :global(.replay:nth-of-type(3)),
+    .chooser:has(label:nth-of-type(4) input:checked) > :global(.replay:nth-of-type(4)),
+    .chooser:has(label:nth-of-type(5) input:checked) > :global(.replay:nth-of-type(5)) { display: block; }
+  }
+
+  .heroes { columns: 3 320px; column-gap: 20px; margin-top: 28px; }
+  .heroes > :global(*) { break-inside: avoid; margin-bottom: 20px; }
+  .waiting { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 20px; }
+  .waiting .card { flex: 1 1 260px; }
+  .shadow { filter: brightness(0) invert(.36); }
+  .rows { margin-top: 24px; }
+  .skulls { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 10px; }
+  .skulls path { fill: var(--gold); }
+  .share { font: 700 clamp(30px, 4vw, 42px)/1.1 var(--term); color: var(--phosphor); margin-top: 12px; }
+
+  @media (max-width: 760px) {
+    .totals { gap: 18px 24px; }
+    .totals :global(svg) { height: 40px; }
+    .totals p > span:last-child { font-size: 15px; }
+    fieldset { grid-template-columns: 1fr 1fr; }
+    .pick { grid-template-columns: 36px 1fr; padding: 8px; }
+    .party > :global(:nth-child(n + 3)), .flock { display: none; }
+  }
+</style>

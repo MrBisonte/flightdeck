@@ -1,0 +1,55 @@
+---
+/** One hero with a run: the drawing, the kills by kind, and each action. */
+import type { Query } from "../../lib/queries.ts";
+import Num from "../Num.astro";
+import Fighter from "./Fighter.astro";
+
+interface Props {
+  heroes: Query;
+  actions: Query;
+  /** The row of the hero in `heroes`. */
+  row: number;
+}
+const { heroes, actions, row } = Astro.props;
+const hero = heroes.rows[row]!;
+const own = actions.rows.map((r, index) => ({ r, index })).filter(({ r }) => r.hero_key === hero.hero_key);
+const kinds = (["crow", "skeleton", "soldier"] as const).filter((k) => hero[`${k}s_text`] !== null);
+---
+<article class="card">
+  <div class="who">
+    <Fighter who={String(hero.hero_key)} pose="portrait" scale={2} />
+    <div>
+      <h3><Num from={heroes} column="hero" row={row} /></h3>
+      <p><Num from={heroes} column="runs_text" row={row} />, <Num from={heroes} column="kills_text" row={row} /></p>
+      <p class="dim"><Num from={heroes} column="kills_per_min" row={row} digits={1} /> a minute, best <Num from={heroes} column="best_kills" row={row} /></p>
+    </div>
+  </div>
+  <div class="bar">{kinds.map((k) => <i class={k} style={`width:${hero[`${k}_pct`]}%`}></i>)}</div>
+  <p class="kinds">{kinds.map((k) => <span><i class={k}></i><Num from={heroes} column={`${k}s_text`} row={row} /></span>)}</p>
+  <ul>
+    {own.map(({ r, index }) => (
+      <li class:list={{ hidden: !r.leaves_event }}>
+        <span><Num from={actions} column="label" row={index} /></span>
+        <span class="uses"><Num from={actions} column="uses_text" row={index} />{r.runs_text !== null && <small> <Num from={actions} column="runs_text" row={index} /></small>}</span>
+        {r.leaves_event && <span class="track"><i style={`width:${r.runs_used_pct}%`}></i></span>}
+      </li>
+    ))}
+  </ul>
+</article>
+<style>
+  .who { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; min-height: 96px; }
+  .bar { display: flex; gap: 2px; height: 16px; margin-top: 16px; }
+  .bar i { display: block; height: 100%; }
+  .crow { background: var(--crow); }
+  .skeleton { background: var(--skeleton); }
+  .soldier { background: var(--ice); }
+  .kinds { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 6px; font-size: 16px; }
+  .kinds i { display: inline-block; width: 12px; height: 12px; margin-right: 7px; }
+  ul { margin-top: 16px; }
+  li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 16px; line-height: 1.35; }
+  .uses { text-align: right; }
+  small { font-size: 15px; color: var(--bone-dim); }
+  .track { grid-column: 1 / -1; height: 5px; background: var(--rule); }
+  .track i { display: block; height: 100%; background: var(--phosphor); }
+  .hidden { color: var(--bone-dim); font-style: italic; }
+</style>

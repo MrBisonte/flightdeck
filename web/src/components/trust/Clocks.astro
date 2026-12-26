@@ -1,0 +1,72 @@
+---
+/** One record as a row of fields. Each clock on it points to the question it answers. */
+const CLOCKS = [
+  {
+    field: "srv", name: "Server clock", writer: "The server, on arrival", hand: "M8 3v5h4",
+    answers: "Which record came first? How long was the stream silent?",
+    wrong: "The exact moment of a kill. A record waits up to a second before it leaves.",
+  },
+  {
+    field: "wall", name: "Browser clock", writer: "The player's computer", hand: "M8 3v5H4",
+    answers: "How long between two kills on this page?",
+    wrong: "Order between players. Each computer has its own time, and a player can change it.",
+  },
+  {
+    field: "perf", name: "Page clock", writer: "The page, from zero", hand: "M8 8v4h3",
+    answers: "Which of two records with equal times came first?",
+    wrong: "A comparison of two pages. Each page starts again from zero.",
+  },
+  {
+    field: "t", name: "Game clock", writer: "The game, only in play", hand: "M6 5v6M10 5v6",
+    answers: "Is somebody playing, or is the game paused?",
+    wrong: "The age of a record. This clock stands still in each pause.",
+  },
+];
+---
+<p class="record" aria-hidden="true"><b>one record</b></p>
+<ol class="clocks">
+  {CLOCKS.map((c) => (
+    <li class:list={{ server: c.field === "srv" }}>
+      <p class="field"><code>{c.field}</code></p>
+      <div class="body">
+        <svg viewBox="0 0 16 16" width="48" height="48" shape-rendering="crispEdges" aria-hidden="true">
+          <path d="M5 1h6v1H5zM5 14h6v1H5zM1 5h1v6H1zM14 5h1v6h-1zM3 2h2v1H3zM11 2h2v1h-2zM2 3h1v2H2zM13 3h1v2h-1zM2 11h1v2H2zM13 11h1v2h-1zM3 13h2v1H3zM11 13h2v1h-2z" fill="currentColor" />
+          <path d={c.hand} fill="none" stroke="var(--bone)" stroke-width="1" transform="translate(-.5 -.5)" />
+        </svg>
+        <h3>{c.name}</h3>
+        <p class="dim">{c.writer}</p>
+        <p class="answers"><b>Use it for</b> {c.answers}</p>
+        <p class="wrong"><b>Wrong for</b> {c.wrong}</p>
+      </div>
+    </li>
+  ))}
+</ol>
+<style>
+  .record { margin-top: 28px; font: 700 17px/1.3 var(--term); color: var(--bone-dim); }
+  .record b { display: inline-block; padding: 6px 12px; border: 2px solid var(--line); border-bottom: 0; }
+  .clocks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 2px solid var(--line); }
+  li { position: relative; color: var(--bone-dim); }
+  .server { color: var(--phosphor); }
+  .field { border: 2px solid var(--line); border-top: 0; padding: 12px; font: 700 20px/1.2 var(--code); color: inherit; background: var(--panel); }
+  li + li .field { border-left: 0; }
+  li::before { content: ""; position: absolute; left: 24px; top: 48px; width: 4px; height: 30px; background: currentColor; }
+  .body { padding: 34px 18px 0 0; font-size: 16px; }
+  h3 { margin-top: 12px; color: var(--bone); }
+  .body p + p { margin-top: 12px; }
+  .answers, .wrong { color: var(--bone); }
+  .body b { display: block; font: 700 16px/1.4 var(--term); }
+  .answers b { color: var(--phosphor); }
+  .wrong b { color: var(--refused); }
+  @media (max-width: 860px) {
+    .record { display: none; }
+    .clocks { grid-template-columns: minmax(0, 1fr); margin-top: 24px; border-top: 0; gap: 14px; }
+    li { border: 2px solid var(--line); background: var(--panel); padding: 14px 16px 18px; }
+    li::before { content: none; }
+    .field, li + li .field { position: absolute; right: 16px; top: 16px; border: 0; padding: 0; }
+    .body { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 14px; padding: 0; }
+    .body svg { grid-row: 1 / 3; }
+    h3 { margin: 0; padding-right: 56px; }
+    .body p + p { margin-top: 0; }
+    .body p + p.answers, .body p + p.wrong { grid-column: 1 / -1; margin-top: 12px; }
+  }
+</style>

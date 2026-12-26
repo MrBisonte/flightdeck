@@ -123,7 +123,7 @@ def test_a_run_never_ends_before_it_starts(con):
 
 
 def test_play_time_never_exceeds_wall_time(con):
-    """sim_active_s counts only states where the clock advances."""
+    """sim_active_s counts what the clock of the game gained."""
     bad, = one(con, """
         SELECT count(*) FROM fact_run
         WHERE sim_active_s > duration_s + 0.05
@@ -479,13 +479,13 @@ def test_only_a_measure_with_a_unit_is_a_decimal(con, name):
 
 @pytest.mark.parametrize("sql, expected", [
     ("SELECT runs, deaths, kill_events, minutes_played, page_loads, boss_encounters, unexplained_gaps "
-     "FROM {home_facts}", [(8, 5, 466, 18.0, 17, 9, 1)]),
+     "FROM {home_facts}", [(8, 5, 466, 10.5, 17, 9, 1)]),
     ("SELECT map_key, runs_reached, kill_events, sim_active_s FROM {stage_progress} "
      "WHERE mode_key = 'every mode' AND runs_reached > 0 ORDER BY runs_reached DESC, map_key",
-     [("forest", 8, 423, 881.9), ("castle", 2, 43, 198.2), ("maze", 1, 0, 2.0)]),
+     [("forest", 8, 423, 435.4), ("castle", 2, 43, 195.1), ("maze", 1, 0, 1.8)]),
     ("SELECT character_key, runs, kill_events, hits_taken, kills_per_min FROM {build_hero_balance} "
      "WHERE build = 'every build' AND runs > 0 ORDER BY character_key",
-     [("archer", 3, 149, 17, 26.5), ("ranger", 2, 141, 12, 20.3), ("wizard", 3, 176, 13, 32.1)]),
+     [("archer", 3, 149, 17, 50.8), ("ranger", 2, 141, 12, 63.3), ("wizard", 3, 176, 13, 32.7)]),
     ("SELECT character_key, action_key, uses FROM {hero_actions} "
      "WHERE source_event LIKE 'WEAPON_FIRED%' AND uses > 0 ORDER BY uses DESC",
      [("archer", "arrow", 237), ("wizard", "bolt", 126), ("ranger", "crossbow", 87),

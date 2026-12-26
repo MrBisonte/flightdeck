@@ -174,8 +174,8 @@ jobs:
           done
           exit 1
 
-      # The new site, on the same Parquet. Built and tested here, not published: its
-      # pages are empty until they replace site/.
+      # The new site, on the same Parquet. It goes under /flightdeck/next/ as a preview
+      # until it replaces site/, so its files join the folder that the deploy publishes.
       - name: Web checks, tests and build
         env:
           SITE_BASE: flightdeck/next
@@ -184,6 +184,7 @@ jobs:
           npm run check --prefix web
           npm test --prefix web
           npm run build --prefix web
+          cp -r web/dist site/dist/next
 
       # The deploy job publishes this artifact, so the site that goes live is
       # the one this job built and tested.
