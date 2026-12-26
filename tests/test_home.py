@@ -32,3 +32,15 @@ def test_a_silent_page_with_a_visible_tab_is_an_unexplained_gap(warehouse_of):
     recording.beat()["vis"] = "hidden"
     con = warehouse_of(recording)
     assert con.execute("SELECT gaps, unexplained_gaps FROM home_facts").fetchall() == [(2, 1)]
+
+
+def test_a_gap_between_two_page_loads_is_not_unexplained(warehouse_of):
+    """One log file can hold several page loads. The time between two of them is not a silence of either."""
+    first = Recording()
+    first.beat()
+    second = Recording(cid="synthetic-0002", srv=first.srv + 472_000)
+    second.beat()
+    con = warehouse_of(first, second)
+    assert con.execute("SELECT gaps, unexplained_gaps FROM home_facts").fetchall() == [(1, 0)]
+    assert con.execute("SELECT explanation, gaps, longest_s FROM gap_explained").fetchall() \
+        == [("between two page loads", 1, 472.0)]

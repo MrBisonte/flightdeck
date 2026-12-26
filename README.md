@@ -72,8 +72,8 @@ The pipeline partitions and orders on `srv`. It treats the other three clocks as
 claims to check.
 
 That one decision separates a page that went quiet from a page that was wrong.
-It is how the pipeline sorts 20 stalls in a background tab from the 1 stall
-that throttling does not explain.
+It is how the pipeline sorts 20 stalls in a background tab from the 1 pause
+between two page loads.
 
 ## What it answers
 

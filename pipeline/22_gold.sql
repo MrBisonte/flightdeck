@@ -1550,10 +1550,8 @@ SELECT CAST(c.landed_records AS INTEGER)      AS landed_records,
        m.errors,
        m.alarms,
        m.gaps,
-       -- The tab was visible on both sides, so throttling does not explain the
-       -- silence. The same rule as the last branch of gap_explained.
-       (SELECT CAST(count(*) AS INTEGER) FROM srv_gaps
-         WHERE coalesce(prev_vis, '') <> 'hidden' AND coalesce(vis, '') <> 'hidden')
+       (SELECT CAST(count(*) AS INTEGER) FROM gap_causes
+         WHERE explanation = 'VISIBLE THROUGHOUT, not explained by throttling')
                                                             AS unexplained_gaps,
        CAST(coalesce(l.events_received, 0) AS BIGINT)       AS events_received,
        -- BIGINT, because the page sends the ids and two of them can be far apart.

@@ -127,22 +127,34 @@ SELECT session_id, page_load_seq, prev_srv, srv,
 FROM ordered
 WHERE prev_srv IS NOT NULL AND srv - prev_srv > 3000;   -- 3x the 1s beat interval
 
--- Why each gap happened. In a hidden tab the browser limits the 1s timer to
--- about once a minute, which is expected. A gap while the tab was visible is not explained by
--- throttling and is the one worth looking at.
-CREATE OR REPLACE VIEW gap_explained AS
-SELECT CASE
+-- Why each gap happened. The one home of the rule. In a hidden tab the browser
+-- limits the 1s timer to about once a minute, which is expected. A gap that ends
+-- with a hello lies between two page loads, so it is not a silence of one page.
+-- What is left is a page that went quiet in a visible tab, the one worth looking at.
+CREATE OR REPLACE VIEW gap_causes AS
+SELECT g.gap_s,
+       CASE
            WHEN prev_vis = 'hidden' AND vis = 'hidden' AND gap_s BETWEEN 30 AND 70
                THEN 'hidden tab, browser limited the timer to once a minute'
            WHEN prev_vis = 'hidden' OR vis = 'hidden'
-               THEN 'tab hidden, machine likely asleep'
+               THEN 'tab hidden, another length'
+           WHEN s.hello_srv IS NOT NULL
+               THEN 'between two page loads'
            ELSE 'VISIBLE THROUGHOUT, not explained by throttling'
-       END                             AS explanation,
+       END AS explanation
+FROM srv_gaps g
+LEFT JOIN sessions s
+       ON s.session_id = g.session_id
+      AND s.page_load_seq = g.page_load_seq
+      AND s.hello_srv = g.srv;
+
+CREATE OR REPLACE VIEW gap_explained AS
+SELECT explanation,
        count(*)                        AS gaps,
        round(min(gap_s), 1)            AS shortest_s,
        round(max(gap_s), 1)            AS longest_s,
        round(sum(gap_s), 1)            AS total_s
-FROM srv_gaps
+FROM gap_causes
 GROUP BY ALL
 ORDER BY gaps DESC;
 

@@ -479,7 +479,7 @@ def test_only_a_measure_with_a_unit_is_a_decimal(con, name):
 
 @pytest.mark.parametrize("sql, expected", [
     ("SELECT runs, deaths, kill_events, minutes_played, page_loads, boss_encounters, unexplained_gaps "
-     "FROM {home_facts}", [(8, 5, 466, 18.0, 17, 9, 1)]),
+     "FROM {home_facts}", [(8, 5, 466, 18.0, 17, 9, 0)]),
     ("SELECT map_key, runs_reached, kill_events, sim_active_s FROM {stage_progress} "
      "WHERE mode_key = 'every mode' AND runs_reached > 0 ORDER BY runs_reached DESC, map_key",
      [("forest", 8, 423, 881.9), ("castle", 2, 43, 198.2), ("maze", 1, 0, 2.0)]),
