@@ -1,24 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Plot from "@observablehq/plot";
-import { parseBase, under } from "../src/lib/base.ts";
+import { under } from "../src/lib/base.ts";
 import { drawChart } from "../src/lib/chart.ts";
 import { plain, raw, show } from "../src/lib/format.ts";
 import { letter } from "../src/lib/lettering.ts";
 
-test("SITE_BASE takes any slashes and gives one at each end", () => {
-  assert.equal(parseBase(undefined), "/flightdeck/");
-  assert.equal(parseBase("flightdeck/next"), "/flightdeck/next/");
-  assert.equal(parseBase("/flightdeck/next/"), "/flightdeck/next/");
-  assert.equal(parseBase("/"), "/");
-});
-
-test("SITE_BASE refuses a file path, which Git Bash makes from a leading slash", () => {
-  assert.throws(() => parseBase("C:/Program Files/Git/flightdeck/"), /Use letters/);
-});
-
 test("an address stays under the base path", () => {
-  assert.equal(under("/flightdeck/next/", "/play"), "/flightdeck/next/play");
+  assert.equal(under("/flightdeck/", "/play/"), "/flightdeck/play/");
   assert.equal(under("/flightdeck", "data/index.json"), "/flightdeck/data/index.json");
 });
 

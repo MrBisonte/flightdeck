@@ -16,5 +16,10 @@ export const LINKS = {
   gameSource: "https://github.com/MrBisonte/crow-archer",
 } as const;
 
-/** The address of a page or public file of this site, for example `url("/play")`. */
-export const url = (path: string): string => under(import.meta.env.BASE_URL, path);
+/** The address of a page or public file of this site, for example `url("/play")`.
+ *  A page gets the slash at the end that GitHub Pages would else add with a redirect. */
+export function url(path: string): string {
+  const [, page, rest] = /^([^?#]*)(.*)$/.exec(path)!;
+  const isPage = page !== "/" && PAGES.some((p) => p.path === page);
+  return under(import.meta.env.BASE_URL, isPage ? `${page}/${rest}` : path);
+}

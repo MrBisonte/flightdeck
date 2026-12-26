@@ -1,0 +1,27 @@
+---
+/** GitHub Pages serves this for every address that does not exist. */
+import Band from "../components/Band.astro";
+import Sprite from "../components/Sprite.astro";
+import Base from "../layouts/Base.astro";
+import { PAGES, url } from "../lib/site.ts";
+
+const ABOUT = {
+  "/": "What this is, and the newest numbers",
+  "/play": "Runs, heroes and boss fights",
+  "/trust": "Which records the pipeline refused, and why",
+  "/tuning": "How each game version plays",
+  "/explore": "Every table, and your own SQL",
+} as const;
+---
+<Base title="Page not found" description="This address does not exist on flightdeck.">
+  <Band id="missing" ground="castle" title="Nothing lives at this address">
+    <div class="lost"><Sprite name="archer_down" scale={2} /><p class="lede">The link is old, or it has a typing error. These pages exist:</p></div>
+    <ul>{PAGES.map(({ label, path }) => <li><a href={url(path)}>{label}</a> <span class="dim">{ABOUT[path]}</span></li>)}</ul>
+  </Band>
+</Base>
+<style>
+  .lost { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 24px; }
+  ul { margin-top: 18px; }
+  li { padding: 6px 0; }
+  li a { display: inline-block; min-width: 5em; font: 700 19px/1.6 var(--term); }
+</style>

@@ -8,7 +8,7 @@ export type Row = Record<string, Value>;
 
 /** One named query of a page, with its SQL and its result. */
 export interface Query {
-  /** `<file>/<name>`, for example `sample/runs`. */
+  /** `<file>/<name>`, for example `play/runs`. */
   id: string;
   sql: string;
   columns: { name: string; numeric: boolean }[];
