@@ -41,7 +41,7 @@ const groups = grouped(names).map((group) => ({
               <span class="count">{table.counted >= 0 && <>Rows: <Num from={counts} column="row_count" row={table.counted} /></>}</span>
             </summary>
             <ul class="names" aria-label="Columns" data-query={tables.id} data-column="column_list" data-row={table.at}>{table.columns.map(({ name, type }, i) => <li>{name}<span class="dim">{type}</span>{i < table.columns.length - 1 && <span class="sr">{", "}</span>}</li>)}</ul>
-            <p><button type="button" class="quiet" data-open-sql={`SELECT *\nFROM ${table.name}\nLIMIT 20`} hidden>Query this table</button></p>
+            <p><button type="button" class="quiet" data-open-sql={`SELECT *\nFROM ${table.name}\nLIMIT 20`} hidden>Query this table<span class="sr">: {table.name}</span></button></p>
           </details>
         </li>
       ))}

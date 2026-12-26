@@ -83,6 +83,7 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
           <li><i class="boss"></i>Boss fight</li>
           <li><i class="pause"></i>Pause or choice of a reward</li>
           <li><i class="tick"></i>One or more kills</li>
+          <li><b aria-hidden="true">?</b>A boss with no drawing yet</li>
         </ul>
         {q.replay_runs.rows.map((_, row) => <Replay runs={q.replay_runs} replay={q.replay} row={row} />)}
         <p class="dim small">The time is minutes and seconds. A pause or a gap longer than <span data-fixed>5</span> seconds counts as <span data-fixed>5</span>. Health arrives once a second, so the last hit is often missing.</p>
@@ -227,7 +228,6 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
   @media (max-width: 760px) {
     .totals { gap: 18px 24px; }
     .totals :global(svg) { height: 40px; }
-    .totals p { width: min-content; }
     .totals p > span:last-child { font-size: 15px; }
     fieldset { grid-template-columns: 1fr 1fr; }
     .pick { grid-template-columns: 36px 1fr; padding: 8px; }

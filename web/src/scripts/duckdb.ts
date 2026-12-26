@@ -14,7 +14,7 @@ export interface Result {
 interface Engine {
   db: AsyncDuckDB;
   connection: AsyncDuckDBConnection;
-  /** The published relations, and those this page has loaded. */
+  /** The published relations, and those whose file this page has loaded. */
   published: string[];
   loaded: Set<string>;
 }
@@ -44,15 +44,20 @@ let engine: Promise<Engine> | undefined;
 /** SQL about the catalog itself, which needs every relation. */
 const CATALOG = /\b(duckdb_\w+|information_schema|show)\b/i;
 
-/** Make a view for each published relation that the SQL names. */
+/**
+ * Make a view for each published relation that the SQL names. The view is made again on
+ * each run, because the SQL of an earlier run can have dropped or replaced it.
+ */
 async function load({ db, connection, published, loaded }: Engine, sql: string): Promise<void> {
   const words = new Set(sql.toLowerCase().match(/\w+/g));
   const wanted = published.filter((name) => words.has(name) || CATALOG.test(sql));
-  for (const name of wanted.filter((n) => !loaded.has(n))) {
+  for (const name of wanted) {
     const file = `${name}.parquet`;
-    await db.registerFileBuffer(file, new Uint8Array(await (await download(`data/${file}`)).arrayBuffer()));
+    if (!loaded.has(name)) {
+      await db.registerFileBuffer(file, new Uint8Array(await (await download(`data/${file}`)).arrayBuffer()));
+      loaded.add(name);
+    }
     await connection.query(`CREATE OR REPLACE VIEW "${name}" AS FROM read_parquet('${file}')`);
-    loaded.add(name);
   }
 }
 

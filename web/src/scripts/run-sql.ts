@@ -1,5 +1,5 @@
 import { failure } from "../lib/failure.ts";
-import { show, type Value } from "../lib/format.ts";
+import { raw, type Value } from "../lib/format.ts";
 
 /** The most rows the page draws. The query itself has no limit. */
 const MAX_ROWS = 200;
@@ -23,24 +23,35 @@ function table(columns: string[], rows: Value[][]): HTMLElement {
   const el = document.createElement("table");
   el.className = "table";
   el.createTHead().append(row("th", columns, numeric));
-  el.createTBody().append(...rows.slice(0, MAX_ROWS).map((r) => row("td", r.map((v) => show(v)), numeric)));
+  el.createTBody().append(...rows.slice(0, MAX_ROWS).map((r) => row("td", r.map(raw), numeric)));
   box.append(el);
   return box;
 }
+
+/** True once DuckDB has answered, so the next run downloads nothing but tables. */
+let started = false;
 
 async function run(box: HTMLElement, button: HTMLButtonElement): Promise<void> {
   const source = box.querySelector<HTMLElement>("[data-sql]")!;
   const status = box.querySelector<HTMLElement>("[role=status]")!;
   const result = box.querySelector<HTMLElement>(".result")!;
   const sql = source instanceof HTMLTextAreaElement ? source.value : source.textContent ?? "";
+  if (!sql.trim()) {
+    result.replaceChildren();
+    status.textContent = "";
+    return;
+  }
   // A disabled button loses the focus of the keyboard, so the end of the run gives it back.
   const hadFocus = document.activeElement === button;
   button.disabled = true;
-  status.textContent = "DuckDB starts in this browser. The first run downloads about 9 MB.";
+  status.textContent = started
+    ? "DuckDB runs the query. To stop it, reload the page."
+    : "DuckDB starts in this browser. The first run downloads about 9 MB.";
   try {
     // DuckDB is behind this import, so a page does not load it before a run.
     const { runSql } = await import("./duckdb.ts");
     const { columns, rows } = await runSql(sql);
+    started = true;
     result.replaceChildren(table(columns, rows));
     const shown = rows.length > MAX_ROWS ? ` The table shows the first ${MAX_ROWS}.` : "";
     status.textContent = `This browser ran the query. Rows: ${rows.length}.${shown}`;

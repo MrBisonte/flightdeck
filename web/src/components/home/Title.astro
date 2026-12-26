@@ -1,7 +1,7 @@
 ---
 /** The title screen: what this is, three ways in, and how fresh the data is. */
 import { cell, type Query } from "../../lib/queries.ts";
-import { url } from "../../lib/site.ts";
+import { LINKS, url } from "../../lib/site.ts";
 import Num from "../Num.astro";
 import Sprite from "../Sprite.astro";
 import Word from "../Word.astro";
@@ -12,7 +12,7 @@ interface Props {
 const { feed } = Astro.props;
 const hasRun = cell(feed, "job_ms") !== null;
 const MENU = [
-  { path: "/trust", label: "Check the work", about: "What the contract checks, and what it refused" },
+  { path: "/trust", label: "Check the work", about: "Which records it refused, and why" },
   { path: "/play", label: "Watch the play", about: "Runs, heroes and boss fights" },
   { path: "/tuning", label: "Tune the game", about: "How each game version plays" },
 ] as const;
@@ -24,7 +24,7 @@ const MENU = [
       <div class="intro">
         <div>
           <p class="what">Telemetry from a browser game, turned into tables you can check.</p>
-          <p class="more">The game is Crow Archer. While somebody plays, the browser sends about one record a second. A DuckDB pipeline checks each record against a contract and builds the tables behind this site.</p>
+          <p class="more">The game is <a href={LINKS.game}>Crow Archer</a>. While somebody plays, the browser sends about one record a second. A DuckDB pipeline checks each record against a contract and builds the tables behind this site.</p>
         </div>
         <nav aria-label="Start here">
           <ul>{MENU.map(({ path, label, about }) => <li><a href={url(path)}><b>{label}</b><span>{about}</span></a></li>)}</ul>

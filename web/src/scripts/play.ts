@@ -43,10 +43,8 @@ function connect(root: HTMLElement): () => void {
     frame = 0;
     button.textContent = "Play this run";
   }
-  function go(x: number): void {
-    slider.value = String(x);
-    show(Math.min(x, end));
-  }
+  /** The moment of the slider. A look with the mouse does not change it. */
+  const chosen = () => Math.min(Number(slider.value), end);
   function play(): void {
     const from = Number(slider.value) >= end ? 0 : Number(slider.value);
     const start = performance.now();
@@ -61,14 +59,15 @@ function connect(root: HTMLElement): () => void {
     frame = requestAnimationFrame(step);
   }
 
-  slider.addEventListener("input", () => { stop(); show(Math.min(Number(slider.value), end)); });
+  slider.addEventListener("input", () => { stop(); show(chosen()); });
   button.addEventListener("click", () => (frame ? stop() : play()));
   // The mouse reads any moment. A finger scrolls the page, so touch uses the slider.
   plot.addEventListener("pointermove", (event) => {
     if (frame || event.pointerType !== "mouse") return;
     const box = plot.getBoundingClientRect();
-    go(end * Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)));
+    show(end * Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)));
   });
+  plot.addEventListener("pointerleave", () => { if (!frame) show(chosen()); });
 
   const allowMotion = () => { if (still.matches) stop(); button.hidden = still.matches; };
   still.addEventListener("change", allowMotion);

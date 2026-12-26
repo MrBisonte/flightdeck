@@ -18,7 +18,7 @@ const { first, kill_check, growth, streaks, bosses, map_deaths, frame_cost, tabl
       <p class="lede">
         The browser game Crow Archer sends about one record a second while somebody plays.
         A pipeline checks each record and builds <Num from={totals} column="tables" /> tables.
-        Query them here. The SQL runs in your browser, so nothing you type goes to a server.
+        Query them here. The SQL runs in your browser, and this site sends it to no server.
       </p>
     </div>
     <Sprite name="chest_open" scale={2} />
@@ -83,7 +83,7 @@ const { first, kill_check, growth, streaks, bosses, map_deaths, frame_cost, tabl
     display: block; width: 100%; margin: 8px 0; padding: 12px 14px; border: 2px solid var(--line); border-radius: 0;
     background: var(--title); color: var(--bone); font: 400 16px/1.5 var(--code);
   }
-  textarea { min-height: 220px; field-sizing: content; resize: vertical; tab-size: 4; }
+  textarea { min-height: 220px; max-height: 60vh; field-sizing: content; resize: vertical; tab-size: 4; }
   .note { color: var(--gold); }
   .note:empty { display: none; }
   .card :global(.act) { display: flex; flex-wrap: wrap; gap: 12px; }
