@@ -33,8 +33,10 @@ from typing import Callable, Iterable
 
 import duckdb
 
+import check_game_schema
 from recording_rows import (CODE_LENGTH, STORE_COLUMNS, CodeKey, PageLoad, RecordingError,
                             Refusal, Refused, SafeRows, session_of)
+from recording_rules import Names
 from recording_server import Confirmation, Listed, NoAnswer, RecordingServer, ServerError
 from recording_store import (DELETED, LAST_FETCH, MONTH_FILE, FolderStore, ReleaseStore, Store,
                              month_file)
@@ -203,10 +205,10 @@ class Fetch:
     runs that refused it."""
 
     def __init__(self, server: RecordingServer, key: CodeKey, con, books: Library,
-                 work: pathlib.Path, now: float) -> None:
+                 work: pathlib.Path, now: float, names: Names) -> None:
         self._now, self.running_since = now, books.running_since(now)
         self._server, self._key, self._books, self._work = server, key, books, work
-        self._rows = SafeRows(con, key)
+        self._rows = SafeRows(con, key, names)
         self.report = FetchReport()
 
     def run(self, max_bytes: int = MAX_BYTES) -> FetchReport:
@@ -278,10 +280,10 @@ def label(recording: Listed) -> str:
 
 
 def fetch(store: Store, server: RecordingServer, key: CodeKey, now: Callable[[], float],
-          max_bytes: int = MAX_BYTES) -> FetchReport:
+          names: Names, max_bytes: int = MAX_BYTES) -> FetchReport:
     """Copy what is new. Raises, and confirms nothing more, when the store fails."""
     with library(store) as (con, books, work):
-        job = Fetch(server, key, con, books, work, now())
+        job = Fetch(server, key, con, books, work, now(), names)
         report = job.run(max_bytes)
         if not report.failures:
             books.record_success(now(), report.stored, len(report.refused), job.running_since)
@@ -353,7 +355,7 @@ def fixture_cids(con: duckdb.DuckDBPyConnection) -> set[str]:
 
 
 def import_folder(store: Store, key: CodeKey, folder: pathlib.Path,
-                  cids: frozenset[str]) -> tuple[int, int]:
+                  cids: frozenset[str], names: Names) -> tuple[int, int]:
     """Add the records of the named page loads. Returns page loads and rows.
 
     For recordings older than the notice, which their player approved one by one.
@@ -365,7 +367,7 @@ def import_folder(store: Store, key: CodeKey, folder: pathlib.Path,
             raise RecordingError("One of the ids is in fixtures/raw. Nothing is stored.",
                                  "Take it out of the list. The pipeline reads the fixtures and "
                                  "the store, so it would count that page load twice.")
-        safe, months = SafeRows(con, key), set()
+        safe, months = SafeRows(con, key, names), set()
         for path in sorted(folder.glob("session-*.jsonl")):
             session_id = session_of(path.name)
             if session_id is None:
@@ -414,10 +416,31 @@ def warn(message: str) -> None:
     print(f"::warning::{message}" if os.environ.get("GITHUB_ACTIONS") else f"WARNING: {message}")
 
 
+def game_names(read: Callable[[str], object]) -> Names:
+    """The names a recording may hold: those of the contract and those of the game's
+    schema today. read gives the content of the game's schema, or None when the game
+    publishes none.
+
+    A recording is cleaned by these names, so a run that cannot read them stops here,
+    before it copies or confirms one.
+    """
+    try:
+        schema = read(check_game_schema.URL)
+        if schema is None:
+            print("The game publishes no schema. The names come from contracts/ alone.")
+        return Names.of(schema)
+    except (OSError, ValueError):
+        raise RecordingError(
+            "The game's schema cannot be read, so no name can be checked. "
+            "Nothing is copied or confirmed.",
+            f"Open {check_game_schema.URL} and check that it is the schema file. "
+            "Then run the job again.") from None
+
+
 def run_fetch(args, store: Store) -> int:
     server = RecordingServer(os.environ.get("FLIGHT_SERVER_URL") or SERVER_URL,
                              os.environ.get("FLIGHT_READ_KEY", "").strip())
-    report = fetch(store, server, code_key(), time.time)
+    report = fetch(store, server, code_key(), time.time, game_names(check_game_schema.published))
     print("\n".join(describe(report)))
     if report.refused:
         warn(f"{len(report.refused)} recordings stay on the server and are not in the store.")
@@ -446,7 +469,7 @@ def run_delete(args, store: Store) -> int:
 
 def run_import(args, store: Store) -> int:
     ids = frozenset(args.ids.read_text(encoding="utf-8").split())
-    page_loads, rows = import_folder(store, code_key(), args.folder, ids)
+    page_loads, rows = import_folder(store, code_key(), args.folder, ids, game_names(check_game_schema.published))
     print(f"Imported {rows} records of {page_loads} page loads.")
     return 0
 

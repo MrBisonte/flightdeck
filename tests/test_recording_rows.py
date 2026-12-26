@@ -14,13 +14,19 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
 
 from helpers import Recording, write_log
 from recording_rows import CodeKey, PageLoad, RecordingError, Refusal, Refused, SafeRows
+from recording_rules import LIMITS, MAX_HELD_KEYS, Names, most_events
 from test_hostile_records import HOSTILE, mutated
 
 CID = "06c7a45a-a550-468f-836b-729691f60b54"
 SESSION = "2026-12-25T01-02-03-456Z"
 NAME = f"session-{SESSION}_{CID}.jsonl"
 KEY = "not-a-real-key-" * 3
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 TEXT = "buy at https://evil.example now"
+#: One word, which the rule for a name of the pipeline accepts.
+WORD = "Jane-Doe-of-12-Main-Street"
+#: The names of the contract alone, as when the game publishes no schema.
+NAMES = Names.of(None)
 
 
 def full_recording(cid: str = CID) -> list[dict]:
@@ -41,7 +47,7 @@ def rows(tmp_path):
         write_log(path, records)
         with path.open("ab") as fh:
             fh.write(tail)
-        safe = SafeRows(duckdb.connect(), CodeKey(KEY))
+        safe = SafeRows(duckdb.connect(), CodeKey(KEY), NAMES)
         safe.read(path)
         safe.add(PageLoad(SESSION, cid))
         return safe._con.execute("SELECT * FROM fresh ORDER BY line_no").fetchall(), safe
@@ -130,10 +136,16 @@ def event_of(rows, *args) -> dict:
     return wires(rows(with_data(*args))[0])[1]["events"][0]
 
 
-def test_an_event_keeps_its_kind_when_it_is_a_name(rows):
-    assert event_of(rows, "EventBus", "ULTIMATE_FIRED", {"kind": "rain"})["data"] == {"kind": "rain"}
-    assert event_of(rows, "EventBus", "ULTIMATE_FIRED", {"kind": TEXT})["data"] \
-        == {"kind": "withheld"}
+@pytest.mark.parametrize("sent, kept", [
+    ("arrow", "arrow"), ("forest", "forest"), (TEXT, "withheld"), (WORD, "withheld"),
+    (7, "withheld")])
+def test_a_game_event_keeps_a_kind_that_the_game_has(rows, sent, kept):
+    assert event_of(rows, "EventBus", "WEAPON_FIRED", {"kind": sent})["data"] == {"kind": kept}
+
+
+@pytest.mark.parametrize("source", ["window", "trace", WORD])
+def test_only_a_game_event_keeps_a_kind(rows, source):
+    assert event_of(rows, source, "x", {"kind": "arrow"})["data"] == {}
 
 
 ROW = "sim        0.05ms   max 0.70     3 fill    2 img   0.01Mpx"
@@ -229,13 +241,190 @@ def test_a_field_the_raw_layer_does_not_name_is_dropped_and_named(rows):
 
 
 # --------------------------------------------------------------------------
+# A name is one that the contract or the game lists
+# --------------------------------------------------------------------------
+NAME_PLACES = [("kind",), ("vis",), ("class",), ("pulse", "state"), ("pulse", "mode"),
+               ("pulse", "map"), ("pulse", "char"), ("pulse", "boss"), ("blockers", "state"),
+               ("blockers", "char"), ("blockers", "map"), ("blockers", "snipeKeyName"),
+               ("trace", "level")]
+
+
+def put(record: dict, place: tuple, value) -> None:
+    for key in place[:-1]:
+        record = record[key]
+    record[place[-1]] = value
+
+
+def all_text(found) -> str:
+    return "\n".join(row[4] for row in found)
+
+
+@pytest.mark.parametrize("place", NAME_PLACES, ids=".".join)
+def test_a_word_that_no_list_has_is_withheld(rows, place):
+    records = full_recording()
+    holders = [r for r in records if place[0] in r and (len(place) == 1 or r[place[0]])]
+    for record in holders:
+        put(record, place, WORD)
+    found, _ = rows(records)
+    assert holders and len(found) == len(records)
+    assert "Jane" not in all_text(found)
+    assert all_text(found).count("withheld") >= len(holders)
+
+
+def test_an_event_name_that_no_list_has_is_withheld(rows):
+    assert event_of(rows, "EventBus", WORD, {})["message"] == "withheld"
+    assert event_of(rows, "EventBus", "CROW_KILLED", {})["message"] == "CROW_KILLED"
+
+
+def test_a_name_that_the_game_added_today_is_kept(tmp_path):
+    """The contract does not have it yet, so the pipeline flags it."""
+    game = json.loads((ROOT / "contracts" / "game_schema.json").read_text(encoding="utf-8"))
+    game["enums"]["boss"] += ["bone_colossus", TEXT, 7 * "long-name-"]
+    recording = Recording(cid=CID, notice=1)
+    recording.beat(boss="bone_colossus")
+    recording.beat(boss=TEXT)
+    recording.beat(boss=7 * "long-name-")
+    write_log(tmp_path / "recording.jsonl", recording.records)
+    safe = SafeRows(duckdb.connect(), CodeKey(KEY), Names.of(game))
+    safe.read(tmp_path / "recording.jsonl")
+    safe.add(PageLoad(SESSION, CID))
+    bosses = [json.loads(wire)["pulse"]["boss"] for wire, in safe._con.execute(
+        "SELECT wire FROM fresh WHERE line_no > 1 ORDER BY line_no").fetchall()]
+    assert bosses == ["bone_colossus", "withheld", "withheld"]
+
+
+@pytest.mark.parametrize("schema", [{}, {"enums": {}}, {"enums": {"boss": [7]}}, [], "text", 7])
+def test_a_game_schema_of_another_shape_is_refused(schema):
+    with pytest.raises(ValueError):
+        Names.of(schema)
+
+
+# --------------------------------------------------------------------------
+# Debug data: a known value or `withheld`, and no list without an end
+# --------------------------------------------------------------------------
+def alarm_of(rows, change) -> dict:
+    """The alarm of a recording, after change and after the rebuild."""
+    recording = Recording(cid=CID, notice=1)
+    change(recording.alarm())
+    return wires(rows(recording.records)[0])[1]
+
+
+def test_a_held_key_is_a_key_of_a_keyboard_or_withheld(rows):
+    def change(alarm):
+        alarm["blockers"] |= {"heldKeys": ["w", " ", "Shift", "ArrowUp", WORD, "lives-at"],
+                              "snipeKeyName": "Shift"}
+    blockers = alarm_of(rows, change)["blockers"]
+    assert blockers["heldKeys"] == [" ", "ArrowUp", "Shift", "w", "withheld"]
+    assert blockers["snipeKeyName"] == "Shift"
+
+
+def test_the_held_keys_cannot_spell_a_text(rows):
+    """One of each key, in the order of the alphabet, and no more than two hands hold."""
+    sent = list("janedoelivesat12mainstreet") * 40
+
+    def change(alarm):
+        alarm["blockers"]["heldKeys"] = sent
+    assert alarm_of(rows, change)["blockers"]["heldKeys"] == sorted(set(sent))[:MAX_HELD_KEYS]
+
+
+def test_a_span_has_a_name_of_the_contract_or_is_dropped(rows):
+    def change(alarm):
+        section = alarm["trace"]["spans"]["sim"]
+        alarm["trace"]["spans"] = {"sim": section, WORD: section, "hud": section,
+                                   "withheld": section}
+    assert sorted(alarm_of(rows, change)["trace"]["spans"]) == ["hud", "sim"]
+
+
+def test_a_trace_row_of_another_span_is_dropped_and_the_rows_have_an_end(rows):
+    other = ROW.replace("sim", "Jane")
+    event = event_of(rows, "trace", "120 frames", {"rows": [other, ROW, other] + [ROW] * 500})
+    assert event["data"]["rows"] == ["sim 0.05ms max 0.7 3 fill 2 img 0.01Mpx"] * 6
+
+
+@pytest.mark.parametrize("field, known", [
+    ("level", "warn"), ("source", "transitionTo"), ("code", "no-frames"), ("code", "uncaught")])
+def test_a_tag_of_a_log_line_is_one_the_game_writes_or_withheld(rows, field, known):
+    def sent(value):
+        recording = Recording(cid=CID, notice=1)
+        recording.beat(recording.event("x", source="window") | {field: value})
+        return wires(rows(recording.records)[0])[1]["events"][0][field]
+    assert (sent(known), sent(WORD), sent(None)) == (known, "withheld", None)
+
+
+def test_a_record_holds_no_more_events_than_the_contract_can_count(rows):
+    """One more than the cap, so the contract still sees that the cap is broken."""
+    recording = Recording(cid=CID, notice=1)
+    recording.beat(*["CROW_KILLED"] * 5000)
+    assert most_events() == 401
+    assert len(wires(rows(recording.records)[0])[1]["events"]) == most_events()
+
+
+def test_words_in_every_place_at_once_never_reach_the_store(rows):
+    def poison(value):
+        if isinstance(value, dict):
+            return {k: poison(v) for k, v in value.items()} | {WORD: WORD}
+        return [poison(v) for v in value] + [WORD] * 3 if isinstance(value, list) else WORD
+    found, safe = rows([{**poison(r), "cid": CID} for r in full_recording()])
+    assert len(found) == 5
+    assert "Jane" not in all_text(found)
+
+
+# --------------------------------------------------------------------------
+# A number is inside the range of its field
+# --------------------------------------------------------------------------
+def numbers(value, path=""):
+    """Every number of a record, with its place as LIMITS names it."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            # A span is a key of a map, so its name is no part of the place.
+            a_span = path == "trace.spans" and isinstance(child, dict)
+            yield from numbers(child, path if a_span else f"{path}.{key}".lstrip("."))
+    elif isinstance(value, list):
+        for child in value:
+            yield from numbers(child, path)
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        yield path, value
+
+
+def test_every_number_of_the_wire_has_a_range_and_a_real_value_is_inside():
+    lines = (ROOT / "contracts" / "wire_schema.jsonl").read_text(encoding="utf-8").splitlines()
+    found = {(path, value) for line in lines for path, value in numbers(json.loads(line))
+             if path != "srv" and not path.startswith("events.data.")}
+    assert {path for path, _ in found} - set(LIMITS) == set()
+    assert [(path, value) for path, value in found
+            if not LIMITS[path][0] <= value <= LIMITS[path][1]] == []
+
+
+@pytest.mark.parametrize("place, path", [
+    (("pulse", "kills"), "pulse.kills"), (("pulse", "hp"), "pulse.hp"), (("wall",), "wall"),
+    (("pulse", "t"), "pulse.t"), (("raf",), "raf")])
+def test_a_number_outside_its_range_becomes_null(rows, place, path):
+    low, high = LIMITS[path]
+    kept = []
+    for value in (low, high, low - 1, high + 1, 2147483647):
+        recording = Recording(cid=CID, notice=1)
+        put(recording.beat(), place, value)
+        wire = wires(rows(recording.records)[0])[1]
+        for key in place:
+            wire = wire[key]
+        kept.append(wire)
+    assert kept == [low, high, None, None, None]
+
+
+def test_a_trace_row_with_a_number_outside_its_range_is_dropped(rows):
+    huge = ROW.replace("0.70", "9999999.0")
+    assert event_of(rows, "trace", "120 frames", {"rows": [huge, ROW]})["data"]["rows"] \
+        == ["sim 0.05ms max 0.7 3 fill 2 img 0.01Mpx"]
+
+
+# --------------------------------------------------------------------------
 # The notice, the name and the code
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize("hello", [{}, {"notice": 0}, {"notice": "yes"}, {"notice": None}])
 def test_a_player_who_saw_no_notice_is_not_published(tmp_path, hello):
     path = tmp_path / "r.jsonl"
     write_log(path, Recording(cid=CID, **hello).records)
-    safe = SafeRows(duckdb.connect(), CodeKey(KEY))
+    safe = SafeRows(duckdb.connect(), CodeKey(KEY), NAMES)
     safe.read(path)
     with pytest.raises(Refused) as refused:
         safe.require_notice(PageLoad(SESSION, CID))
