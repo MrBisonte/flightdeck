@@ -19,7 +19,7 @@ WITH best_of_hero AS (
     QUALIFY row_number() OVER (PARTITION BY character_key ORDER BY rank_by_kills, run_id) = 1
 ),
 health AS (
-    SELECT run_id, max(hp) AS most_hp, max(hp) || ' health at most' AS hp_text
+    SELECT run_id, max(hp) AS most_hp, 'Health, starts at ' || arg_min(hp, seq) AS hp_text
     FROM run_replay
     GROUP BY run_id
 )
@@ -28,6 +28,7 @@ SELECT CAST(row_number() OVER (ORDER BY rank_by_kills, run_id) AS INTEGER) AS ru
        upper(left(character_key, 1)) || replace(substr(character_key, 2), '_', ' ') AS hero,
        kill_events                                            AS kills,
        kill_events || CASE kill_events WHEN 1 THEN ' kill' ELSE ' kills' END AS kills_text,
+       'Kills, ' || kill_events || ' at the end'              AS kills_label,
        most_hp,
        hp_text,
        outcome = 'died'                                       AS died,
@@ -239,8 +240,7 @@ ORDER BY board, place
 
 -- name: top_runs
 -- The ten runs with the most kills, with every figure of the three rankings.
-SELECT rank_by_kills AS place,
-       replace(character_key, '_', ' ') AS hero,
+SELECT rank_by_kills || '. ' || replace(character_key, '_', ' ') AS hero,
        strftime(epoch_ms(started_srv), '%-d %b %Y') AS day,
        kill_events, crow_kills, skeleton_kills, soldier_kills,
        kills_per_min, t_50_kills_s,
@@ -294,7 +294,7 @@ SELECT character_key AS hero_key,
             WHEN uses = 1 THEN '1 time'
             ELSE uses || ' times'
        END AS uses_text,
-       CASE WHEN uses > 0 THEN 'in ' || runs_used || ' of ' || runs || CASE runs WHEN 1 THEN ' run' ELSE ' runs' END END AS runs_text,
+       CASE WHEN leaves_event THEN coalesce(runs_used, 0) || ' of ' || runs || CASE runs WHEN 1 THEN ' run' ELSE ' runs' END END AS runs_text,
        round(100.0 * runs_used / nullif(runs, 0), 1) AS runs_used_pct
 FROM hero_actions
 WHERE runs > 0
@@ -303,11 +303,12 @@ ORDER BY hero_key, slot_seq NULLS LAST, action_key <> 'any_ultimate', label
 
 -- name: action_notes
 -- What a count leaves out. Only the actions that have a note.
-SELECT replace(character_key, '_', ' ') AS hero, label AS action,
-       coalesce(source_event, 'no event') AS counted_from, note
+SELECT upper(left(character_key, 1)) || replace(substr(character_key, 2), '_', ' ') || ', ' || lower(label) AS action,
+       note,
+       coalesce('Event ' || source_event, 'No event') AS counted_from
 FROM hero_actions
 WHERE note IS NOT NULL
-ORDER BY hero, slot_seq, label
+ORDER BY character_key, slot_seq, label
 LIMIT 40
 
 -- name: fights
@@ -344,6 +345,35 @@ SELECT CASE WHEN count(*) = 0 THEN 'No run is on record yet'
                  || CASE count(*) WHEN 1 THEN ' run' ELSE ' runs' END || ' reached a second map'
        END AS title
 FROM run_scorecard
+
+-- name: funnel
+-- The steps on the way to a win, as the pipeline counts them. Each bar is a share of all runs.
+SELECT upper(left(step, 1)) || substr(step, 2) AS step,
+       runs_pct,
+       runs || ' of ' || started || CASE started WHEN 1 THEN ' run' ELSE ' runs' END AS runs_text
+FROM (SELECT *, first_value(runs) OVER (ORDER BY step_seq) AS started FROM run_funnel)
+WHERE started > 0
+ORDER BY step_seq
+
+-- name: run_endings
+WITH ends AS (
+    SELECT row_number() OVER (ORDER BY runs DESC, outcome) AS place,
+           count(*) OVER () AS kinds,
+           runs,
+           CASE WHEN outcome = 'died' THEN 'ended in a death'
+                WHEN outcome = 'won' THEN 'won'
+                WHEN outcome = 'left to menu' THEN 'went back to the menu'
+                WHEN outcome LIKE 'unresolved%' THEN CASE runs WHEN 1 THEN 'has' ELSE 'have' END || ' no ending in the log'
+                ELSE 'ended with: ' || outcome
+           END AS words
+    FROM run_outcomes
+    WHERE runs > 0
+)
+SELECT string_agg(CASE WHEN place > 1 AND place = kinds THEN 'and ' ELSE '' END || runs
+                  || CASE WHEN place > 1 THEN ' ' WHEN runs = 1 THEN ' run ' ELSE ' runs ' END || words,
+                  ', ' ORDER BY place) || '.' AS sentence
+FROM ends
+HAVING count(*) > 0
 
 -- name: maps
 -- Every documented map, and any other the log names. The 12 that most runs reached.

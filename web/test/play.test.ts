@@ -125,6 +125,40 @@ test("a run of an hour has about 600 steps, and keeps every kill", async () => {
   assert.equal(rows.at(-1)!.kills, 3000);
 });
 
+/** Write small relations as Parquet files and run one query over them. */
+async function over(name: string, tables: Record<string, string>): Promise<Row[]> {
+  const copies = Object.entries(tables).map(([table, sql]) => `COPY (${sql}) TO '${join(home, table).replaceAll("\\", "/")}.parquet' (FORMAT PARQUET);`);
+  await duckdbCli(["-no-init", "-c", copies.join("\n")]);
+  return (await runQuery(`play/${name}`, SQL.get(name)!, home, duckdbCli)).rows;
+}
+
+test("the steps to a win draw in the order of the pipeline, under any name", async () => {
+  const run_funnel = "SELECT * FROM (VALUES ('won', 3, 0, 0.0), ('started a run', 1, 4, 100.0), ('a step of tomorrow', 2, 1, 25.0)) t(step, step_seq, runs, runs_pct)";
+  assert.deepEqual(await over("funnel", { run_funnel }), [
+    { step: "Started a run", runs_pct: 100, runs_text: "4 of 4 runs" },
+    { step: "A step of tomorrow", runs_pct: 25, runs_text: "1 of 4 runs" },
+    { step: "Won", runs_pct: 0, runs_text: "0 of 4 runs" },
+  ]);
+  assert.deepEqual(await over("funnel", { run_funnel: run_funnel.replace("1, 4, 100.0", "1, 0, NULL") }), [], "no run, no drawing");
+});
+
+test("one line says how the runs ended, the most frequent ending first", async () => {
+  const ends = (rows: string) => over("run_endings", { run_outcomes: `SELECT * FROM (VALUES ${rows}) t(outcome, runs)` });
+  assert.deepEqual(await ends("('left to menu', 1), ('died', 29), ('unresolved, page load ended first', 8)"),
+    [{ sentence: "29 runs ended in a death, 8 have no ending in the log, and 1 went back to the menu." }]);
+  assert.deepEqual(await ends("('unresolved, page load ended first', 1)"), [{ sentence: "1 run has no ending in the log." }]);
+  assert.deepEqual(await ends("('won', 1), ('died', 1)"), [{ sentence: "1 run ended in a death, and 1 won." }]);
+  assert.deepEqual(await ends("('a new ending', 2)"), [{ sentence: "2 runs ended with: a new ending." }]);
+  assert.deepEqual(await over("run_endings", { run_outcomes: "SELECT 'died' AS outcome, 0 AS runs LIMIT 0" }), []);
+});
+
+test("an action that nobody used has a bar of zero, and one the log cannot show has none", async () => {
+  const hero_actions = `SELECT * FROM (VALUES ('archer', 'a', 'Bow', true, 9, 4, 3, 1), ('archer', 'b', 'Fork', true, 0, 4, 0, 2), ('archer', 'c', 'Roll', false, NULL, 4, NULL, 3))
+    t(character_key, action_key, label, leaves_event, uses, runs, runs_used, slot_seq)`;
+  assert.deepEqual((await over("actions", { hero_actions })).map((r) => [r.uses_text, r.runs_text]),
+    [["9 times", "3 of 4 runs"], ["never used", "0 of 4 runs"], ["The log cannot show it", null]]);
+});
+
 test("two runs with the same rank keep one order in every engine", () => {
   for (const [name, sql] of SQL) for (const [order] of sql.matchAll(/ORDER BY[^)\n]*rank_by_kills\b[^)\n]*/g)) {
     assert.match(order, /rank_by_kills, run_id/, name);
