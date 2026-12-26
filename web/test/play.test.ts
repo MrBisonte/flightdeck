@@ -55,6 +55,14 @@ test("a drawing falls back from the pose to the hero, and then to nothing", () =
   assert.equal(drawing(sheet, "stormwyrm", "portrait"), null);
 });
 
+test("every boss that can stand in a replay fits the scene", () => {
+  const sheet = readFileSync("src/assets/sprites.svg", "utf8");
+  for (const boss of ["crowking", "dark_archer", "dark_knight", "minotaur"]) {
+    const height = Number(new RegExp(`<symbol id="${boss}" viewBox="0 0 \\d+ (\\d+)"`).exec(sheet)?.[1]);
+    assert.ok(height <= 70, `${boss} is ${height} high`);
+  }
+});
+
 test("pixel rows become one path of whole squares", () => {
   assert.equal(pixels(["##.", "..#"]), "M0 0h2v1h-2zM2 1h1v1h-1z");
 });

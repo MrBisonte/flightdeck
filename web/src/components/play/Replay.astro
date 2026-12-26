@@ -114,7 +114,8 @@ const cursor = track.map((r) => ({ x: r.x_s, kills: r.kills, hp: r.hp, place: r.
   <script is:inline type="application/json" data-track set:html={JSON.stringify(cursor).replaceAll("<", "\\u003c")} />
 </div>
 <style>
-  .plot { --scene: 128px; position: relative; user-select: none; }
+  /* The scene has room for the tallest boss, 70 drawing pixels, at two screen pixels each. */
+  .plot { --scene: 160px; position: relative; user-select: none; }
   .flags { position: relative; height: calc(var(--wide) * 24px); }
   .flags li, .flag { font: 700 15px/20px var(--term); min-width: 20px; height: 20px; text-align: center; background: var(--bone); color: var(--title); }
   .flags li { position: absolute; left: calc(var(--at) * 1%); bottom: calc(var(--w) * 24px); transform: translateX(calc(var(--at) * -1%)); }
@@ -131,7 +132,7 @@ const cursor = track.map((r) => ({ x: r.x_s, kills: r.kills, hp: r.hp, place: r.
   .castle { --floor: #22252d; --wall: url("../../assets/tiles/castle.png"); }
   .maze { --floor: #2a211a; --wall: url("../../assets/tiles/maze.png"); }
   .bastion { --floor: #2b261e; --wall: url("../../assets/tiles/bastion.png"); }
-  .stands { position: absolute; bottom: 26px; left: calc(var(--at) * 1%); transform: translateX(calc(var(--at) * -1%)) scale(2); transform-origin: calc(var(--at) * 1%) 100%; }
+  .stands { position: absolute; bottom: 20px; left: calc(var(--at) * 1%); transform: translateX(calc(var(--at) * -1%)) scale(2); transform-origin: calc(var(--at) * 1%) 100%; }
 
   .marks { width: 100%; height: 12px; margin-top: 6px; }
   .marks path { stroke: var(--bone); stroke-width: 2; vector-effect: non-scaling-stroke; }
@@ -175,10 +176,10 @@ const cursor = track.map((r) => ({ x: r.x_s, kills: r.kills, hp: r.hp, place: r.
     .band { top: calc(var(--narrow) * 24px); }
     .flags li { bottom: calc(var(--n) * 24px); }
     .flags li::after { height: calc(var(--n) * 24px + 4px); }
-    .plot { --scene: 84px; }
+    .plot { --scene: 88px; }
     .forest { background-size: 640px 80px; }
     .castle, .maze, .bastion { background: linear-gradient(transparent 32px, var(--floor) 0), var(--wall) 0 0 / 640px 32px repeat-x; }
-    .stands { bottom: 24px; transform: translateX(calc(var(--at) * -1%)); }
+    .stands { bottom: 18px; transform: translateX(calc(var(--at) * -1%)); }
     .crowded, .odd { display: none; }
     .kills { height: 140px; }
   }
