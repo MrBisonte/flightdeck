@@ -1,6 +1,200 @@
 ---
+import * as Plot from "@observablehq/plot";
+import Band from "../components/Band.astro";
+import Chart from "../components/Chart.astro";
+import Num from "../components/Num.astro";
+import Sql from "../components/Sql.astro";
+import Stat from "../components/Stat.astro";
+import TooFew from "../components/tuning/TooFew.astro";
+import RateTable from "../components/tuning/RateTable.astro";
 import Base from "../layouts/Base.astro";
+import type { Draw } from "../lib/chart.ts";
+import { cell, loadQueries, type Row } from "../lib/queries.ts";
+import { lanes } from "../lib/tuning.ts";
+import { url } from "../lib/site.ts";
+
+const {
+  rule, opening, play, versions, heroes, heroes_headline, hero_versions,
+  bosses, bosses_headline, fight_lengths, faults, faults_headline,
+} = await loadQueries("tuning");
+
+const newest = cell(opening, "newest");
+const groups = versions.rows.length;
+
+const RUNS = { key: "runs", label: "Runs", sample: "run_sample" };
+const KILLS = { key: "kills_per_min", label: "Kills per minute", digits: 1, bar: "rate", sample: "run_sample" } as const;
+const HITS = { key: "hits_taken_per_min", label: "Hits taken per minute", digits: 1, bar: "rate", sample: "run_sample" } as const;
+const DEATHS = { key: "death_pct", label: "Runs that end in a death", digits: 0, unit: "%", bar: "share", note: "deaths_of", sample: "run_sample" } as const;
+const WINS = { key: "boss_defeated_pct", label: "Boss fights won", digits: 0, unit: "%", bar: "share", note: "defeated_of", sample: "fight_sample" } as const;
+
+const { floors, height } = lanes(fight_lengths.rows);
+const blocks: Row[] = fight_lengths.rows.map((r) => ({ ...r, floor: floors.find((f) => f.boss === r.boss)!.floor + Number(r.place) - 1 }));
+const drawLengths: Draw = (size) => ({
+  height: 64 + height * 15,
+  marginLeft: size === "wide" ? 120 : 98,
+  marginRight: 14,
+  marginBottom: 44,
+  x: { label: "Seconds with the clock running", grid: true, zero: true, ticks: size === "wide" ? 10 : 4 },
+  y: { axis: null, domain: [0, height] },
+  marks: [
+    Plot.rect(blocks, {
+      x1: "from_s", x2: "to_s", y1: "floor", y2: (d) => Number(d.floor) + 1, inset: 1,
+      fill: { value: (d) => (d.winner === "hero" ? "var(--crow)" : "var(--skeleton)"), scale: null },
+      title: (d) => `${d.boss}, ${d.from_s} to ${d.to_s} s, the ${d.winner} won`,
+    }),
+    // A mark that does not need colour. The mouse reads the block under it.
+    Plot.dot(blocks.filter((d) => d.winner === "boss"), {
+      x: (d) => (Number(d.from_s) + Number(d.to_s)) / 2, y: (d) => Number(d.floor) + 0.5, r: 2.5, symbol: "square", fill: "var(--title)", pointerEvents: "none",
+    }),
+    Plot.ruleY(floors, { y: "floor", stroke: "var(--line)" }),
+    Plot.text(floors, { x: 0, y: (d) => d.floor + 0.5, text: "boss", textAnchor: "end", dx: -10, fill: "var(--bone)" }),
+  ],
+});
 ---
-<Base title="Tuning" description="Tuning page of flightdeck.">
-  <div class="wrap"><h1>Tuning</h1><p class="lede">This page has no content yet.</p></div>
+<Base title="Tuning" description="Balance and errors of Crow Archer by game version, hero and boss, with the number of runs beside each rate.">
+  <div class="wrap top">
+    <h1>Which version, hero or boss needs work</h1>
+    <p class="lede">
+      This page is for the author of Crow Archer, after a release. The data has <Num from={opening} column="runs_text" /> and <Num from={opening} column="minutes_text" /> of play.{" "}
+      {newest !== null && <>The newest version is <b><Num from={opening} column="newest" /></b>.</>}
+      {newest === null && groups > 0 && <>No recording names its game version yet.</>}
+    </p>
+    {groups > 1 && (
+      <ul class="play" aria-label="Play in the newest groups of recordings">
+        {play.rows.map((_, row) => (
+          <li><b><Num from={play} column="build" row={row} /></b><Num from={play} column="runs_text" row={row} />, <Num from={play} column="minutes_text" row={row} /></li>
+        ))}
+      </ul>
+    )}
+    {cell(opening, "has_older") && (
+      <p class="lede dim">A recording made before the game sent its version names no version. This page puts those in one group, <b>before versions</b>.</p>
+    )}
+    <div class="key">
+      <p><i class="solid" aria-hidden="true" /> A solid bar has <Num from={rule} column="min_runs" /> runs or more, or <Num from={rule} column="min_fights" /> boss fights or more.</p>
+      <p><i aria-hidden="true" /> An outlined bar has fewer. That is <b>too few</b> to judge.</p>
+      <p class="dim">The minimum is a floor, not a proof. Chance alone can still make a small difference.</p>
+    </div>
+  </div>
+
+  <Band ground="plain" id="versions">
+    <Fragment slot="title"><Num from={opening} column="headline" /></Fragment>
+    {groups === 0 && <p class="lede">The first recording fills this section.</p>}
+    {groups === 1 && (
+      <div class="figures">
+        <Stat from={versions} column="runs" label="Runs"><Num from={versions} column="first_seen" /></Stat>
+        <Stat from={versions} column="minutes_played" digits={1} label="Minutes of play" />
+        <Stat from={versions} column="kills_per_min" digits={1} label="Kills per minute"><TooFew from={versions} sample="run_sample" /></Stat>
+        <Stat from={versions} column="death_pct" digits={0} unit="%" label="Runs that end in a death"><Num from={versions} column="deaths_of" /> <TooFew from={versions} sample="run_sample" /></Stat>
+        <Stat from={versions} column="boss_defeated_pct" digits={0} unit="%" label="Boss fights won"><Num from={versions} column="defeated_of" /> <TooFew from={versions} sample="fight_sample" /></Stat>
+        <Stat from={versions} column="errors" label="Errors"><Num from={versions} column="alarms_text" /></Stat>
+      </div>
+    )}
+    {groups > 1 && (
+      <RateTable
+        query={versions}
+        caption="The newest versions, in order of their first recording"
+        name={{ key: "build", label: "Version", note: "first_seen" }}
+        columns={[{ ...RUNS, note: "minutes_text" }, KILLS, DEATHS, WINS, { key: "errors", label: "Errors", note: "alarms_text" }]}
+      />
+    )}
+    {groups > 0 && <Sql query={versions} />}
+  </Band>
+
+  <Band ground="plain" id="heroes">
+    <Fragment slot="title">{heroes.rows.length > 0 ? <Num from={heroes_headline} column="headline" /> : "No hero has a run yet"}</Fragment>
+    {heroes.rows.length > 0 && (
+      <RateTable
+        query={heroes}
+        caption="Each hero over every version, most runs first"
+        name={{ key: "hero", label: "Hero" }}
+        columns={[{ ...RUNS, note: "minutes_text" }, KILLS, HITS, DEATHS, WINS]}
+      />
+      <Sql query={heroes} />
+    )}
+    {groups > 1 && hero_versions.rows.length > 0 && (
+      <h3>The same hero in each version</h3>
+      <p class="lede">The mix of heroes can differ between versions. To see a change in balance, compare a hero with itself.</p>
+      <RateTable
+        query={hero_versions}
+        group="hero"
+        narrow="scroll"
+        caption="Each hero in the newest groups of recordings"
+        name={{ key: "hero", label: "Hero", note: "build" }}
+        columns={[RUNS, KILLS, HITS, DEATHS, WINS]}
+      />
+      <Sql query={hero_versions} />
+    )}
+  </Band>
+
+  <Band ground="plain" id="bosses">
+    <Fragment slot="title"><Num from={bosses_headline} column="headline" /></Fragment>
+    {cell(bosses_headline, "fights") !== 0 && <p class="lede">An unresolved fight has no winner, because the recording stopped first. It is not a loss.</p>}
+    {bosses.rows.length > 0 && (
+      <RateTable
+        query={bosses}
+        caption="Each boss over every version, most fights first"
+        name={{ key: "boss", label: "Boss", note: "about" }}
+        columns={[
+          { key: "fights", label: "Fights", sample: "fight_sample" },
+          { key: "boss_won_pct", label: "Boss won", digits: 0, unit: "%", bar: "share", note: "boss_won_of", sample: "fight_sample", color: "--skeleton" },
+          { key: "hero_won_pct", label: "Hero won", digits: 0, unit: "%", bar: "share", note: "hero_won_of", sample: "fight_sample" },
+          { key: "unresolved", label: "Unresolved" },
+          { key: "median_s", label: "Median length", digits: 0, unit: "s", note: "longest_text", sample: "length_sample" },
+        ]}
+      />
+      <Sql query={bosses} />
+    )}
+    {fight_lengths.rows.length > 0 && (
+      <Chart
+        query={fight_lengths}
+        title="How long a fight lasts, one block per finished fight"
+        alt="Blocks on a scale of seconds, one pile per boss. Each block is a finished fight. A dark dot marks a fight the boss won."
+        draw={drawLengths}
+        legend={[{ label: "Hero won", color: "--crow" }, { label: "Boss won, with a dot", color: "--skeleton" }]}
+      />
+      <p class="lede dim">The chart shows the <Num from={rule} column="newest_fights" /> newest finished fights of each boss. A pause does not count.</p>
+    )}
+  </Band>
+
+  <Band ground="plain" id="incidents">
+    <Fragment slot="title"><Num from={faults_headline} column="headline" /></Fragment>
+    {newest !== null && (
+      <p class="lede">The newest version, <b><Num from={faults_headline} column="newest" /></b>, has <Num from={faults_headline} column="errors_text" /> and <Num from={faults_headline} column="alarms_text" /> in <Num from={faults_headline} column="page_loads_text" />.</p>
+    )}
+    {faults.rows.length > 0 && (
+      <RateTable
+        query={faults}
+        caption="Errors and alarms, newest version first"
+        name={{ key: "what", label: "Message or alarm", note: "place" }}
+        columns={[
+          { key: "build", label: "Version" },
+          { key: "kind", label: "Kind" },
+          { key: "times", label: "Times seen" },
+          { key: "page_loads_of", label: "Page loads" },
+        ]}
+      />
+      <p class="lede dim">The list stops at <Num from={rule} column="newest_faults" /> lines. The public store keeps no free text, so a message can read <b>withheld</b>.</p>
+      <dl>
+        <div><dt>loop-dead</dt><dd>The frame loop stopped.</dd></div>
+        <div><dt>logic-freeze</dt><dd>The page still draws, but the game stands still.</dd></div>
+        <div><dt>no-frames</dt><dd>The game runs, but the page draws nothing.</dd></div>
+      </dl>
+      <Sql query={faults} />
+    )}
+    <a class="go alt" href={url("/explore#run")}>Ask your own question</a>
+  </Band>
 </Base>
+<style>
+  .top { padding-block: 28px 8px; }
+  .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 22px 28px; margin-top: 22px; }
+  .play { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+  .play li { border: 2px solid var(--line); background: var(--panel); padding: 10px 16px; }
+  .play b { display: block; font-family: var(--term); overflow-wrap: anywhere; }
+  .key { margin-top: 20px; font-size: 16px; }
+  .key i { display: inline-block; width: 34px; height: 10px; margin-right: 8px; box-shadow: inset 0 0 0 2px var(--crow); }
+  .key i.solid { background: var(--crow); }
+  h3 { margin-top: 44px; }
+  dl { display: flex; flex-wrap: wrap; gap: 8px 32px; margin-top: 14px; font-size: 16px; }
+  dt { font: 700 16px/1.5 var(--term); }
+  dd { color: var(--bone-dim); }
+</style>

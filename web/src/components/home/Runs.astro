@@ -1,0 +1,92 @@
+---
+/** The newest runs: who played, the kills by kind, the length and the ending. */
+import { cell, type Query } from "../../lib/queries.ts";
+import { url } from "../../lib/site.ts";
+import Band from "../Band.astro";
+import Num from "../Num.astro";
+import Sql from "../Sql.astro";
+import Fighter from "../play/Fighter.astro";
+
+interface Props {
+  runs: Query;
+  total: Query;
+}
+const { runs, total } = Astro.props;
+const KINDS = [
+  { key: "crow", label: "Crows" },
+  { key: "skeleton", label: "Skeletons" },
+  { key: "soldier", label: "Soldiers" },
+] as const;
+const kinds = KINDS.filter(({ key }) => runs.rows.some((r) => Number(r[`${key}_kills`]) > 0));
+const anyRuns = Number(cell(total, "runs")) > 0;
+---
+<Band ground="lair" id="runs">
+  <Fragment slot="title"><Num from={total} column="runs" /> <Num from={total} column="runs_word" />, <Num from={total} column="minutes" /> <Num from={total} column="minutes_word" /> of play</Fragment>
+  <p class="lede"><Num from={total} column="list_rule" />{anyRuns && " A hero who lies down, or is grey, died in that run."}</p>
+  {kinds.length > 0 && <ul class="legend">{kinds.map(({ key, label }) => <li><i class={key} />{label}</li>)}</ul>}
+  {anyRuns && <table data-query={runs.id}>
+    <caption class="sr"><Num from={total} column="list_rule" /></caption>
+    <thead><tr><th scope="col">Hero</th><th scope="col">Kills by kind</th><th scope="col" class="n">Kills</th><th scope="col" class="n">Played</th><th scope="col" class="end">Ending</th></tr></thead>
+    <tbody>
+      {runs.rows.map((r, row) => <tr>
+        <th scope="row"><div class="who">
+          <span class="stage"><Fighter who={String(r.hero_key)} pose={r.died ? "beaten" : "portrait"} /></span>
+          <span><b><Num from={runs} column="hero" row={row} /></b><small><Num from={runs} column="day" row={row} /></small></span>
+        </div></th>
+        <td class="kinds">
+          <span class="sr">{kinds.map(({ key, label }) => <Fragment>{label}: <Num from={runs} column={`${key}_kills`} row={row} />. </Fragment>)}</span>
+          <span class="track" aria-hidden="true">
+            {kinds.filter(({ key }) => Number(r[`${key}_kills`]) > 0).map(({ key, label }) => <i class={key} style={`flex-basis:${r[`${key}_width_pct`]}%`} title={`${label}: ${r[`${key}_kills`]}`} />)}
+          </span>
+        </td>
+        <td class="n kills"><Num from={runs} column="kills" row={row} /></td>
+        <td class="n time"><Num from={runs} column="played" row={row} /></td>
+        <td class="end"><Num from={runs} column="ending" row={row} /></td>
+      </tr>)}
+    </tbody>
+  </table>}
+  {anyRuns && <p class="total"><b>All runs together:</b> <Num from={total} column="kills" /> <Num from={total} column="kills_word" />, <Num from={total} column="deaths" /> <Num from={total} column="deaths_word" />, <Num from={total} column="minutes" /> <Num from={total} column="minutes_word" /> with the game clock running.</p>}
+  <Sql query={runs} />
+  <p class="onward"><a href={url("/play#replay")}>Replay a run on the Play page</a> <a href={url("/tuning#heroes")}>See how the game balances on the Tuning page</a></p>
+</Band>
+<style>
+  .crow { background: var(--crow); }
+  .skeleton { background: var(--skeleton); }
+  /* No token for soldiers exists. This one is distinct from the other two for a colour blind reader. */
+  .soldier { background: #c0587e; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 16px; font-size: 16px; }
+  .legend i { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -1px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 16px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 0 14px 0 0; height: 58px; text-align: left; vertical-align: middle; font-weight: 400; }
+  thead th { height: 34px; color: var(--bone-dim); }
+  tbody tr { border-top: 1px solid var(--rule); }
+  tbody tr:hover { background: #221c16; }
+  tbody tr:last-child { border-bottom: 1px solid var(--rule); }
+  .n { width: 78px; text-align: right; white-space: nowrap; }
+  .time, .n + .n { width: 124px; }
+  .end { width: 142px; padding: 0 0 0 22px; }
+  tbody th { width: 170px; }
+  .who { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 12px; }
+  .stage { display: grid; align-items: end; justify-items: safe center; height: 52px; padding-bottom: 4px; overflow: hidden; }
+  b { font-weight: 600; }
+  .who b { display: block; line-height: 1.25; }
+  small { font-size: 14.5px; color: var(--bone-dim); white-space: nowrap; }
+  .track { display: flex; gap: 2px; height: 20px; }
+  .track i { flex: 0 1 0; min-width: 3px; height: 20px; }
+  .kills { font-weight: 600; }
+  .total { margin-top: 16px; }
+  .onward { display: flex; flex-wrap: wrap; gap: 0 28px; margin-top: 20px; }
+  .onward a { padding: 6px 0; }
+  /* On a phone each run is a small block: who, then the bar, then the facts. */
+  @media (max-width: 760px) {
+    table, tbody { display: block; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    tbody tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0 14px; }
+    tbody th, td { height: auto; width: auto; padding: 0; }
+    .kinds { grid-column: 1 / -1; grid-row: 2; padding: 4px 0 6px; }
+    .kills { align-self: center; font-size: 20px; }
+    .kills::after { content: " kills"; font-size: 16px; font-weight: 400; }
+    .time { width: auto; text-align: left; grid-row: 3; }
+    td.end { width: auto; grid-row: 3; text-align: right; padding: 0; }
+  }
+</style>

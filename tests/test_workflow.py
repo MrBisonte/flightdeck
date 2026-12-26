@@ -72,3 +72,10 @@ def test_the_tests_run_before_the_store_arrives_and_the_site_after():
 @pytest.mark.parametrize("job", ["fetch", "game-schema"])
 def test_a_job_that_waits_for_another_computer_has_a_limit(job):
     assert JOBS[job]["timeout-minutes"] <= 30
+
+
+def test_the_preview_is_published_at_the_address_it_was_built_for():
+    """A page built for one base path has broken links under another one."""
+    (step,) = [s for s in JOBS["test"]["steps"] if "SITE_BASE" in s.get("env", {})]
+    published = step["env"]["SITE_BASE"].removeprefix("flightdeck/")
+    assert step["run"].rstrip().endswith(f"cp -r web/dist site/dist/{published}")

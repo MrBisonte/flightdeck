@@ -1,6 +1,18 @@
 ---
+import Caught from "../components/home/Caught.astro";
+import Heroes from "../components/home/Heroes.astro";
+import Road from "../components/home/Road.astro";
+import Runs from "../components/home/Runs.astro";
+import Title from "../components/home/Title.astro";
 import Base from "../layouts/Base.astro";
+import { loadQueries } from "../lib/queries.ts";
+
+const q = await loadQueries("home");
 ---
-<Base title="Home" description="Home page of flightdeck.">
-  <div class="wrap"><h1>Home</h1><p class="lede">This page has no content yet.</p></div>
+<Base title="Home" description="Telemetry from the browser game Crow Archer, checked against a contract and turned into tables you can query.">
+  <Title feed={q.feed} />
+  <Road records={q.records} refusals={q.refusals} />
+  <Caught shots={q.wizard_shots} counter={q.kill_counter} kills={q.kills_by_kind} bossTotal={q.boss_total} bosses={q.bosses} />
+  <Runs runs={q.runs} total={q.run_total} />
+  <Heroes heroes={q.heroes} total={q.hero_total} />
 </Base>

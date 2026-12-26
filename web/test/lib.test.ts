@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as Plot from "@observablehq/plot";
 import { parseBase, under } from "../src/lib/base.ts";
 import { drawChart } from "../src/lib/chart.ts";
-import { plain, show } from "../src/lib/format.ts";
+import { plain, raw, show } from "../src/lib/format.ts";
 import { letter } from "../src/lib/lettering.ts";
 
 test("SITE_BASE takes any slashes and gives one at each end", () => {
@@ -25,6 +25,9 @@ test("an address stays under the base path", () => {
 test("a value reads as a person writes it", () => {
   assert.equal(show(1546), "1,546");
   assert.equal(show(93.7), "93.7");
+  assert.equal(show(0.0034), "0.0034", "a small number never reads as zero");
+  assert.equal(show(-0.0034), "-0.0034");
+  assert.equal(show(0.0034, { digits: 1 }), "0.0");
   assert.equal(show(2, { digits: 1, unit: "s" }), "2.0 s");
   assert.equal(show(80, { unit: "%" }), "80%");
   assert.equal(show(true), "yes");
@@ -64,4 +67,9 @@ test("a chart keeps the inline style a page asks for", () => {
 
 test("a chart that needs a pointer stops the build with the fix", () => {
   assert.throws(() => drawChart("wide", () => ({ marks: [Plot.barX(rows, { x: "kills", y: "hero", tip: true })] }), "x"), /Use the title channel/);
+});
+
+test("a value of a reader's own query has no separator and no binary noise", () => {
+  assert.deepEqual([2026, 0.003, 0.1 + 0.2, 1234567.891, 1788000000000, null, "a"].map(raw),
+    ["2026", "0.003", "0.3", "1234567.891", "1788000000000", "n/a", "a"]);
 });

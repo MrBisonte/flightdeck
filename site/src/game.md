@@ -59,9 +59,9 @@ display(html`<div class="grid grid-cols-3">
 ## 2. How long is a run?
 
 A run has two durations, and they differ by design. Wall time counts every second
-of the run. Play time counts only the states where the simulation advances, so
-it excludes the talent tree, the pause overlay and the stage transitions.
-`app_states.csv` decides which states are which, not the pipeline.
+of the run. Play time is what the clock of the game gained. That excludes the
+talent tree, the pause overlay, the stage transitions and a background tab. A
+beat without that clock counts when `app_states.csv` says that its state is play.
 
 ```js
 display(html`<div class="grid grid-cols-3">
@@ -102,7 +102,7 @@ display(Plot.plot({
 ```
 
 The pale bar is wall time and the solid bar is time with the clock running.
-Everything between them is menus, pauses and cutscenes.
+Everything between them is menus, pauses, cutscenes and time in a background tab.
 
 ```js
 display(Inputs.table(runs, {rows: 12}));

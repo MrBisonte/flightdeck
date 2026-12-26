@@ -97,7 +97,9 @@ STATES = (
     "       epoch_ms(valid_from), epoch_ms(valid_to), is_current "
     "FROM dim_app_state ORDER BY state_key, version_seq"
 )
-PLAY_TIME = "SELECT run_id, sim_active_s FROM fact_run ORDER BY run_id"
+#: The time of each run that the pipeline reads as play and not as a pause.
+PLAY_STATES = ("SELECT run_id, round(coalesce(sum(held_s) FILTER (WHERE is_run_state), 0), 1) "
+               "FROM run_pulse GROUP BY run_id ORDER BY run_id")
 
 #: talents as committed, and as it reads once it advances the clock.
 TALENTS = "talents,false,true,talent tree,2026-08-28T20:52:20Z,"
@@ -253,21 +255,22 @@ def test_every_pulse_finds_the_state_version_in_force(baseline):
 
 def test_a_later_reclassification_leaves_every_run_alone(baseline, versioned):
     """talents advances the clock from 2026-09-30, after the last fact, so no
-    run's play time moves. Under Type 1 every run with talents time would."""
-    assert query(versioned, PLAY_TIME) == query(baseline, PLAY_TIME)
+    run's split into play and pause moves. Under Type 1 every run with talents
+    time would."""
+    assert query(versioned, PLAY_STATES) == query(baseline, PLAY_STATES)
     talents = [r for r in query(versioned, STATES) if r[0] == "talents"]
     assert [(r[1], r[2], r[6]) for r in talents] == [(1, False, False), (2, True, True)]
 
 
 def test_an_earlier_reclassification_changes_the_runs_after_it(baseline, tmp_path_factory):
     """The same change dated before the first fact reaches every run, and only
-    raises play time. Without this the test above could pass on a join that
+    turns a pause into play. Without this the test above could pass on a join that
     ignores versions altogether."""
     early = copy_tree(tmp_path_factory.mktemp("early"), NEEDED)
     reclassify_talents(early, "2026-08-29T00:00:00Z")
     run_demo(early, "build")
-    before = dict(query(baseline, PLAY_TIME))
-    after = dict(query(early, PLAY_TIME))
+    before = dict(query(baseline, PLAY_STATES))
+    after = dict(query(early, PLAY_STATES))
     assert before.keys() == after.keys()
     assert all(after[r] >= before[r] for r in before)
     assert any(after[r] > before[r] for r in before)

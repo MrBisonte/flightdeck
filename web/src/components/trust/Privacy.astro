@@ -1,0 +1,40 @@
+---
+/** What the copy from the game server does to each part of a recording, before and after. */
+const PARTS = [
+  { kind: "changed", from: "The id of the page load", to: "A one-way hash of it" },
+  { kind: "changed", from: "The full browser version", to: "The browser family, such as Chrome" },
+  { kind: "changed", from: "The page address", to: "The site alone, never the path. An address that is not in the list becomes a mask" },
+  { kind: "gone", from: "The text of errors and log messages", to: "The word “withheld”" },
+  { kind: "gone", from: "A name that is not one plain word", to: "The word “withheld”" },
+  { kind: "gone", from: "A field that the pipeline does not know", to: "Nothing. The copy leaves it out" },
+  { kind: "kept", from: "The play: times, hero, map, health, kills, frame times", to: "The same values" },
+  { kind: "kept", from: "The game version, the screen scale, whether the tab is hidden, the keys held during an alarm", to: "The same values" },
+];
+const MARKS = { kept: "public", changed: "changed", gone: "removed" } as const;
+---
+<div class="head" aria-hidden="true"><p>In the recording</p><p></p><p>In the public files</p></div>
+<dl>
+  {PARTS.map((p) => (
+    <div class={p.kind}>
+      <dt>{p.from}</dt>
+      <dd><span class="mark">{MARKS[p.kind as keyof typeof MARKS]}</span><span>{p.to}</span></dd>
+    </div>
+  ))}
+</dl>
+<style>
+  .head, dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 4px 24px; }
+  .head { margin-top: 26px; font: 700 17px/1.4 var(--term); color: var(--bone-dim); padding-bottom: 8px; }
+  .head p:nth-child(2) { display: none; }
+  dl > div { padding: 11px 0; border-top: 1px solid var(--rule); }
+  dd { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; }
+  .mark { font: 700 16px/1.6 var(--term); color: var(--bone-dim); }
+  .changed .mark { color: var(--gold); }
+  .gone .mark { color: var(--refused); }
+  .kept .mark { color: var(--phosphor); }
+  @media (max-width: 640px) {
+    .head { display: none; }
+    dl { margin-top: 20px; }
+    dl > div { grid-template-columns: minmax(0, 1fr); }
+    dt { font-weight: 700; }
+  }
+</style>
