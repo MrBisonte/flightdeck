@@ -11,7 +11,7 @@ import Clocks from "../components/trust/Clocks.astro";
 import Privacy from "../components/trust/Privacy.astro";
 import Base from "../layouts/Base.astro";
 import { loadQueries } from "../lib/queries.ts";
-import { url } from "../lib/site.ts";
+import { LINKS, url } from "../lib/site.ts";
 import { drawClocks, drawSilences, source } from "../lib/trust.ts";
 
 const {
@@ -170,7 +170,7 @@ const SECTIONS = [
     <h3 class="delete">How a player has a recording deleted</h3>
     <ol class="steps">
       <li><b>The code</b> The notice in the game shows a code of eight characters.</li>
-      <li><b>The request</b> The player gives this code to the author of the site.</li>
+      <li><b>The request</b> The player opens <a href={`${LINKS.source}/issues`}>an issue</a> with this code.</li>
       <li><b>The delete</b> The recording leaves the public files. The code is blocked, so no later copy brings it back.</li>
       <li><b>The site</b> The next build shows the site without it. A build runs each day.</li>
     </ol>

@@ -131,7 +131,7 @@ LIMIT 10
 WITH causes (cause_seq, cause) AS (
   VALUES (1, 'Tab hidden, about one record a minute'),
          (2, 'Tab hidden, another length'),
-         (3, 'Until a new page opened'),
+         (3, 'Between two page loads'),
          (4, 'No explanation')
 ),
 explained AS (
@@ -157,21 +157,15 @@ GROUP BY c.cause_seq, c.cause
 ORDER BY c.cause_seq
 
 -- name: silence_total
--- Unexplained: the tab was not hidden, and no new page opened.
-WITH checked AS (
-  SELECT coalesce(g.prev_vis, '') <> 'hidden'
-           AND coalesce(g.vis, '') <> 'hidden'
-           AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = g.session_id AND s.hello_srv = g.srv) AS unexplained
-  FROM srv_gaps g
-)
-SELECT count(*) AS silences,
-       CASE count(*) WHEN 1 THEN 'silence is' ELSE 'silences are' END || ' longer than three seconds.' AS sentence,
-       CASE count(*) FILTER (unexplained)
-         WHEN 0 THEN 'Each one has an explanation.'
+-- Unexplained: the tab was not hidden, and the silence is not between two page loads.
+SELECT gaps AS silences,
+       CASE gaps WHEN 1 THEN 'silence is' ELSE 'silences are' END || ' longer than three seconds.' AS sentence,
+       CASE unexplained_gaps
+         WHEN 0 THEN 'Each one has a cause in the table.'
          WHEN 1 THEN 'One has no explanation, and it stays in the list.'
-         ELSE count(*) FILTER (unexplained) || ' have no explanation, and they stay in the list.'
+         ELSE unexplained_gaps || ' have no explanation, and they stay in the list.'
        END AS open_question
-FROM checked
+FROM home_facts
 
 -- name: losses
 -- The game numbers its events 1, 2, 3 on each page. A number that never arrives is a loss.

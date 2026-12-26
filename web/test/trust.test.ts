@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { duckdbCli, parseQueries, runQuery } from "../src/lib/queries.ts";
+import { duckdbCli, loadQueries, parseQueries, PLACES, runQuery } from "../src/lib/queries.ts";
 
 const curated = mkdtempSync(join(tmpdir(), "flightdeck-trust-"));
 const queries = parseQueries("trust", readFileSync("src/queries/trust.sql", "utf8"));
@@ -25,6 +25,7 @@ before(async () => {
     ('b', 900000, 500.0, 'visible', NULL),
     ('b', 990000, 7200.0, NULL, NULL)
   ) t (session_id, srv, gap_s, prev_vis, vis)`);
+  await publish("home_facts", "SELECT 6 AS gaps, 2 AS unexplained_gaps");
   await publish("refused_by_reason", `SELECT * FROM (VALUES
     ('srv_missing', 'landed', 2, 0.2), ('a_rule_of_tomorrow', 'landed', 1, 0.1)
   ) t (reason, relation, records, landed_pct)`);
@@ -46,10 +47,17 @@ test("a silence has one cause, and an unknown tab state alone explains nothing",
   }
 });
 
-test("the sentence and the chart count the same silences", async () => {
+test("the sentence says how many silences stay open", async () => {
   const [total] = (await run("silence_total")).rows;
   assert.equal(total!.silences, 6);
   assert.match(String(total!.open_question), /^2 have no explanation/);
+});
+
+test("the chart and the pipeline count the same silences", async () => {
+  const { silences } = await loadQueries("trust");
+  const facts = await runQuery("trust/facts", "SELECT gaps, unexplained_gaps FROM home_facts", PLACES.curated, duckdbCli);
+  assert.equal(silences!.rows.reduce((sum, r) => sum + Number(r.silences), 0), facts.rows[0]!.gaps);
+  assert.equal(silences!.rows.at(-1)!.silences, facts.rows[0]!.unexplained_gaps);
 });
 
 test("a refusal reason that the page does not know still gets a sentence", async () => {
