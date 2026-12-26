@@ -1,0 +1,33 @@
+---
+/** A hero or a boss as the game draws it. One that this site has no drawing of is a box with a question mark. */
+import sprites from "../../assets/sprites.svg?raw";
+import Sprite from "../Sprite.astro";
+
+interface Props {
+  /** The key in the data, for example `wizard`. The data can name one that is new. */
+  name: string;
+  /** `standing` and `down` are poses. `unseen` is a grey silhouette. */
+  pose: "standing" | "down" | "unseen";
+  scale?: number;
+}
+const { name, pose, scale = 1 } = Astro.props;
+const has = (id: string) => sprites.includes(`<symbol id="${id}"`);
+const drawings = pose === "down" ? [`${name}_down`, name] : [name, `${name}_down`];
+const drawing = drawings.find(has);
+/** A hero with no drawing of a fall gets the standing one, turned on its side without a long weapon. */
+const turned = pose === "down" && drawing === name;
+---
+{drawing
+  ? <span class:list={["figure", pose, { turned }]}><span><Sprite name={drawing} scale={scale} /></span></span>
+  : <svg class="figure" width={22 * scale} height={30 * scale} viewBox="0 0 22 30" shape-rendering="crispEdges" aria-hidden="true">
+      <path class="frame" d="M0 0h22v2h-22zM0 28h22v2h-22zM0 2h2v26h-2zM20 2h2v26h-2z" />
+      <path class="mark" d="M7 7h8v2h-8zM5 9h3v3h-3zM14 9h3v5h-3zM11 14h4v2h-4zM10 16h3v3h-3zM10 21h3v3h-3z" />
+    </svg>}
+<style>
+  .figure { display: block; flex: none; }
+  .unseen { filter: brightness(0) invert(.42); }
+  .turned { width: 48px; height: 32px; }
+  .turned > span { display: block; width: 32px; height: 48px; overflow: hidden; transform-origin: 0 0; transform: translateY(32px) rotate(-90deg); }
+  .frame { fill: var(--line); }
+  .mark { fill: var(--bone-dim); }
+</style>

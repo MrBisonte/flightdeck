@@ -1,0 +1,113 @@
+---
+/** Three claims of this site that were wrong, with the numbers after the correction. */
+import { cell, type Query } from "../../lib/queries.ts";
+import { LINKS, url } from "../../lib/site.ts";
+import Band from "../Band.astro";
+import BigNumber from "../BigNumber.astro";
+import Num from "../Num.astro";
+import Sprite from "../Sprite.astro";
+import Sql from "../Sql.astro";
+import Figure from "./Figure.astro";
+import Marks from "./Marks.astro";
+
+interface Props {
+  shots: Query;
+  counter: Query;
+  kills: Query;
+  bossTotal: Query;
+  bosses: Query;
+}
+const { shots, counter, kills, bossTotal, bosses } = Astro.props;
+type Victim = "crow" | "skeleton" | "soldier";
+const anyKills = kills.rows.length > 0;
+---
+<Band ground="castle" id="caught" title="Three wrong claims, found and corrected">
+  <p class="lede">An audit against the code of the game found them on an earlier version of this site. The numbers here are the corrected ones.</p>
+  <div class="finds">
+    <article class="card first">
+      <div>
+        <h3>Enemy bolts counted as the wizard's shots</h3>
+        <p class="big"><BigNumber from={shots} column="shots" /> <span><Num from={shots} column="shots_word" /> by the wizard</span></p>
+        <p>Ice skeletons shoot back, and the first count included their bolts. Now a shot counts only when the hero fires.</p>
+        <Sql query={shots} />
+      </div>
+      <div class="lanes">
+        <div class="lane">
+          <Sprite name="wizard_draw" scale={2} />
+          <div><Marks kind="bolt" count={Number(cell(shots, "marks"))} /><p><b>Counted.</b> <Num from={shots} column="mark_text" /></p></div>
+        </div>
+        <div class="lane out">
+          <Sprite name="skel_ice" scale={2} />
+          <div><span class="ice" aria-hidden="true"><i /><i /><i /></span><p><b>Not counted.</b> The bolts of an ice skeleton are enemy fire.</p></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <h3>A correct kill counter called broken</h3>
+      <p>The counter on the game screen counts crows only. The kills it seemed to miss were skeletons.</p>
+      {anyKills && <ul class="kinds">
+        {kills.rows.map((k, row) => <li>
+          <Marks kind={k.victim as Victim} count={Number(k.marks)} />
+          <p><b><Num from={kills} column="kills" row={row} /></b> <Num from={kills} column="victim_word" row={row} />, <Num from={kills} column="on_counter" row={row} /></p>
+        </li>)}
+      </ul>}
+      {anyKills && <p class="dim"><Num from={kills} column="mark_text" /></p>}
+      <p><Num from={counter} column="result" /></p>
+      <Sql query={counter} />
+    </article>
+
+    <article class="card">
+      <h3>Boss defeats that nobody read</h3>
+      <p>This site said that the game records no boss defeat. The defeats were in the event stream, and no query read them.</p>
+      <p class="score"><Num from={bossTotal} column="headline" /></p>
+      <ul class="bosses">
+        {bosses.rows.map((b, row) => <li>
+          <span class="boss"><Figure name={String(b.boss_key)} pose="standing" /></span>
+          <div>
+            <p><b><Num from={bosses} column="boss" row={row} /></b> <Num from={bosses} column="result" row={row} /></p>
+            <span class="bar" aria-hidden="true" style={`width:${b.fights_width_pct}%`}><i style={`width:${b.won_pct}%`} /></span>
+          </div>
+        </li>)}
+      </ul>
+      {bosses.rows.length > 0 && <p class="dim">A long bar is many fights. The green part is the fights won.</p>}
+      <Sql query={bosses} />
+    </article>
+  </div>
+  <p class="onward"><a href={url("/trust")}>See every check on the Trust page</a> <a href={`${LINKS.source}/blob/main/docs/defect-log.md`}>Read the whole defect log</a></p>
+</Band>
+<style>
+  .finds { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 24px; }
+  .card > p, .card > div > p { margin-top: 8px; }
+  .first { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px 48px; }
+  .card > .big, .first > div > .big { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 16px; margin: 18px 0 12px; }
+  .big :global(svg) { height: 72px; }
+  .big > span { font: 700 18px/1.3 var(--term); }
+  .lanes { display: grid; gap: 22px; align-content: center; }
+  .lane { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px 16px; align-items: center; }
+  .lane > :global(svg) { justify-self: center; }
+  .lane p { margin-top: 8px; font-size: 16px; }
+  .out b { color: var(--refused); }
+  .ice { display: flex; gap: 12px; }
+  .ice i { width: 12px; height: 12px; background: conic-gradient(from 0deg, var(--ice) 0 0); clip-path: polygon(33.3% 0, 66.6% 0, 66.6% 33.3%, 100% 33.3%, 100% 66.6%, 66.6% 66.6%, 66.6% 100%, 33.3% 100%, 33.3% 66.6%, 0 66.6%, 0 33.3%, 33.3% 33.3%); }
+  .kinds { display: grid; gap: 14px; margin-top: 18px; }
+  .kinds p { margin-top: 6px; font-size: 16px; }
+  .dim { font-size: 16px; }
+  .score { font: 700 20px/1.3 var(--term); color: var(--phosphor); }
+  .card > .score { margin-top: 14px; }
+  .bosses { display: grid; gap: 10px; margin-top: 12px; }
+  .bosses li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; align-items: center; min-height: 48px; }
+  .boss { display: grid; justify-items: center; }
+  .bosses p { font-size: 16px; }
+  .bosses b { font: 700 17px/1.3 var(--term); margin-right: 8px; }
+  .bar { display: block; height: 14px; margin-top: 4px; min-width: 14px; border: 2px solid var(--bone-dim); }
+  .bar i { display: block; height: 100%; background: var(--phosphor); }
+  .onward { display: flex; flex-wrap: wrap; gap: 0 28px; margin-top: 20px; }
+  .onward a { padding: 6px 0; }
+  @media (max-width: 1080px) { .first { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 760px) {
+    .finds { grid-template-columns: minmax(0, 1fr); }
+    .lane { grid-template-columns: minmax(0, 1fr); }
+    .lane > :global(svg) { justify-self: start; }
+  }
+</style>
