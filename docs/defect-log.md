@@ -4,7 +4,7 @@ Every defect found while building this repository: what broke, why, and what
 fixed it.
 
 The log exists because a pipeline that finds problems in
-data has to account for the problems in its own build. This log lists thirty
+data has to account for the problems in its own build. This log lists thirty-two
 defects. All of them are closed.
 
 ## Summary
@@ -446,13 +446,37 @@ stops being true.
 | **Category** | Data contract and schema |
 | **Symptom** | The chart of run lengths on the Game page drew 11 bars for 40 runs, and 7 bars for the 8 runs of the fixtures |
 | **Root cause** | The chart named a run by its page load and run number. Each recording starts both from 1, so runs of two recordings had one name, and the chart added their times |
-| **Resolution** | The name of a run carries the day and time of its recording. `tests/test_game_page.py` runs the query of the page over two recordings |
+| **Resolution** | The name of a run carries the day and time of its recording. The page and its test left with the old site |
 | **Found by** | Manual check of the live site, after 31 more runs were published |
 | **Fixed in** | `22070c8` |
 
+### DEF-31. The usual clock difference read 35 ms
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | Trust said that the clocks of the public game usually differ by 35 ms. The two page loads differed by 523 and 593 ms |
+| **Root cause** | The query took the median first and the distance from zero after. One clock was ahead and one was behind, so they cancelled |
+| **Resolution** | The query takes the distance first. A test has one clock ahead and one behind |
+| **Found by** | A second calculation from the raw recordings |
+| **Fixed in** | `7bc7f79` |
+
+### DEF-32. The funnel could not show a win
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | The step `won` read 0, and it would have read 0 after a win too. The step `fought the boss` had 32 runs, and the table of fights had 33 |
+| **Root cause** | The funnel read the states of the beats inside a run. The win screen comes after the run, and a siege boss fights without the state `boss_fight` |
+| **Resolution** | `run_funnel` reads `fact_run`, `fact_boss_encounter` and `fact_stage`. A test wins a run |
+| **Found by** | A second calculation from the raw recordings |
+| **Fixed in** | `c6ca4e2` |
+
 ## What the log says
 
-Four patterns come out of thirty entries.
+Four patterns come out of thirty-two entries.
 
 1. **Controls that always pass are invisible.** DEF-03, DEF-11 and DEF-15 all
    produced a green result over a check that tested less than it claimed. Each
