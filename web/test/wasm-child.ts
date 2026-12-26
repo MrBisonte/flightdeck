@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
-import { ENGINE, publishView } from "../src/lib/wasm.ts";
+import { rowsOf, publishView, type Batch } from "../src/lib/wasm.ts";
 
 export interface Job {
   curated: string;
@@ -23,20 +23,26 @@ const bundle = (name: string) => ({ mainModule: join(dirname(file), `duckdb-${na
 
 const db = await duckdb.createDuckDB({ mvp: bundle("mvp"), eh: bundle("eh") }, new duckdb.VoidLogger(), duckdb.NODE_RUNTIME);
 await db.instantiate(() => {});
-db.open(ENGINE);
+db.open({});
 const connection = db.connect();
 for (const name of relations) {
   db.registerFileBuffer(`${name}.parquet`, new Uint8Array(readFileSync(join(curated, `${name}.parquet`))));
   await publishView((sql) => connection.query(sql), name);
 }
+/** The rows as the page reads them, with the column names. */
+function rows(sql: string) {
+  const { schema, batches } = connection.query(sql) as { schema: Batch["schema"]; batches: Batch[] };
+  const names = schema.fields.map((f) => f.name);
+  return batches.flatMap(rowsOf).map((row) => Object.fromEntries(row.map((value, i) => [names[i], value])));
+}
 const results = [];
 for (const { id, sql, remake } of queries) {
   try {
     if (remake) await publishView((s) => connection.query(s), remake);
-    results.push({ id, rows: connection.query(sql).toArray().map((r: { toJSON(): unknown }) => r.toJSON()) });
+    results.push({ id, rows: rows(sql) });
   } catch (error) {
     results.push({ id, error: String(error) });
   }
 }
-process.stdout.write(JSON.stringify(results, (_, v) => (typeof v === "bigint" ? Number(v) : v)));
+process.stdout.write(JSON.stringify(results));
 process.exit(0);

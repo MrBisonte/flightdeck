@@ -1,9 +1,9 @@
 import { AsyncDuckDB, VoidLogger, type AsyncDuckDBConnection } from "@duckdb/duckdb-wasm";
 import workerFile from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasmFile from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
-import { plain, type Value } from "../lib/format.ts";
+import type { Value } from "../lib/format.ts";
 import { url } from "../lib/site.ts";
-import { ENGINE, publishView } from "../lib/wasm.ts";
+import { publishView, rowsOf, type Batch } from "../lib/wasm.ts";
 
 /** What a query gave: the column names, and the rows in column order. */
 export interface Result {
@@ -31,7 +31,7 @@ async function start(): Promise<Engine> {
   const published = (await (await download("data/index.json")).json()) as string[];
   const db = new AsyncDuckDB(new VoidLogger(), new Worker(absolute(workerFile)));
   await db.instantiate(absolute(wasmFile));
-  await db.open(ENGINE);
+  await db.open({});
   const connection = await db.connect();
   // Without this, DuckDB asks extensions.duckdb.org for its Parquet reader.
   await connection.query(`SET custom_extension_repository = '${absolute(url("duckdb-extensions"))}'`);
@@ -69,13 +69,8 @@ export async function runSql(sql: string): Promise<Result> {
   const ready = await engine;
   await load(ready, sql);
   const result = await ready.connection.query(sql);
-  // By position, because two columns of a query can have one name.
-  const cells = result.schema.fields.map((field, i) => {
-    const vector = result.getChildAt(i);
-    return (r: number) => plain(vector?.get(r), String(field.type));
-  });
   return {
     columns: result.schema.fields.map((field) => String(field.name)),
-    rows: Array.from({ length: result.numRows }, (_, r) => cells.map((cell) => cell(r))),
+    rows: (result.batches as unknown as Batch[]).flatMap(rowsOf),
   };
 }
