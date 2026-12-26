@@ -15,7 +15,8 @@ import Sprite from "../components/Sprite.astro";
 import Sql from "../components/Sql.astro";
 import Base from "../layouts/Base.astro";
 import type { Draw } from "../lib/chart.ts";
-import { pixels } from "../lib/play.ts";
+import { drawing, pixels } from "../lib/play.ts";
+import { SHEET } from "../lib/sheet.ts";
 import { cell, loadQueries, type Row } from "../lib/queries.ts";
 import { LINKS, url } from "../lib/site.ts";
 
@@ -23,20 +24,35 @@ const q = await loadQueries("play");
 const played = q.heroes.rows.flatMap((r, row) => (Number(r.runs) > 0 ? [row] : []));
 const unplayed = q.heroes.rows.flatMap((r, row) => (Number(r.runs) > 0 ? [] : [row]));
 
+/** True when a replay shows a boss as a question mark. */
+const undrawn = q.replay.rows.some((r) => r.moment === "boss met" && drawing(SHEET, String(r.subject_key), "standing") === null);
+/** Only the recordings of a siege have soldiers, so an empty column says nothing. */
+const soldiers = q.top_runs.rows.some((r) => Number(r.soldier_kills) > 0);
+
 const SKULL = pixels(["..#####..", ".#######.", "#########", "#..###..#", "#..###..#", "####.####", ".#######.", "..#.#.#.."]);
 
-const drawSizes = (rows: Row[]): Draw => (size) => ({
+/** What a group of kills is called, one and many. */
+type Group = "burst" | "streak";
+const MANY: Record<Group, string> = { burst: "Bursts", streak: "Streaks" };
+const sizeColumns = (group: Group) => [
+  { key: "kills_in_group", label: `Kills in one ${group}` }, { key: "groups", label: `${MANY[group]} of this size` },
+  { key: "kills", label: "Kills" }, { key: "kills_pct", label: "Share of kills, %", digits: 1 },
+];
+
+const drawSizes = (rows: Row[], group: Group): Draw => (size) => ({
   height: 220,
   marginLeft: 44,
   marginRight: 0,
+  marginTop: 34,
   marginBottom: 42,
-  x: { label: "Kills in the group", ticks: size === "wide" ? 12 : 6, tickFormat: "d" },
+  x: { label: `Kills in one ${group}`, ticks: size === "wide" ? 12 : 6, tickFormat: "d" },
   y: { label: "Kills", grid: true, ticks: 3 },
   marks: [
     Plot.rectY(rows, {
       x1: (r) => r.kills_in_group - 0.5, x2: (r) => r.kills_in_group + 0.5, y: "kills",
-      fill: "var(--crow)", insetLeft: 1, insetRight: 1, title: (r) => `${r.kills} kills in groups of ${r.kills_in_group}`,
+      fill: { value: (r) => (r.kills_in_group === 1 ? "var(--bone-dim)" : "var(--crow)"), scale: null }, insetLeft: 1, insetRight: 1, title: (r) => `${r.kills} kills in groups of ${r.kills_in_group}`,
     }),
+    Plot.text(rows.filter((r) => r.kills_in_group === 1), { x: 0.5, y: "kills", text: () => "single kills", textAnchor: "start", dy: -10, fill: "var(--bone)" }),
     Plot.ruleY([0]),
   ],
 });
@@ -83,7 +99,7 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
           <li><i class="boss"></i>Boss fight</li>
           <li><i class="pause"></i>Pause or choice of a reward</li>
           <li><i class="tick"></i>One or more kills</li>
-          <li><b aria-hidden="true">?</b>A boss with no drawing yet</li>
+          {undrawn && <li><b aria-hidden="true">?</b>A boss with no drawing yet</li>}
         </ul>
         {q.replay_runs.rows.map((_, row) => <Replay runs={q.replay_runs} replay={q.replay} row={row} />)}
         <p class="dim small">The time is minutes and seconds. A pause or a gap longer than <span data-fixed>5</span> seconds counts as <span data-fixed>5</span>. Health arrives once a second, so the last hit is often missing.</p>
@@ -94,16 +110,17 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
 
   <Band ground="castle" id="runs" title="The best runs, three ways">
     <div class="columns">
-      <Board boards={q.boards} board="most kills" note="Crows, skeletons and soldiers." empty="No run is on record yet.">Most kills</Board>
-      <Board boards={q.boards} board="fastest to 50" note="Pauses count. A short bar is better." empty="No run has reached this yet.">Fastest to <span data-fixed>50</span> crows</Board>
-      <Board boards={q.boards} board="best rate" note="Pauses do not count." empty="No run has a kill yet.">Kills per minute</Board>
+      <Board boards={q.boards} board="most kills" compare="bars" note="Crows, skeletons and soldiers." empty="No run is on record yet.">Most kills</Board>
+      <Board boards={q.boards} board="fastest to 50" compare="places" note="From the start of the run. Pauses count." empty="No run has reached this yet.">Fastest to <span data-fixed>50</span> crows</Board>
+      <Board boards={q.boards} board="best rate" compare="bars" note="Pauses do not count." empty="No run has a kill yet.">Kills per minute</Board>
     </div>
     <details>
       <summary>Show every figure of the top runs</summary>
       <DataTable query={q.top_runs} caption="The runs with the most kills, ten at most" columns={[
-        { key: "place", label: "Place" }, { key: "hero", label: "Hero" }, { key: "day", label: "Day" },
-        { key: "kill_events", label: "Kills" }, { key: "crow_kills", label: "Crows" }, { key: "skeleton_kills", label: "Skeletons" }, { key: "soldier_kills", label: "Soldiers" },
-        { key: "kills_per_min", label: "Kills a minute", digits: 1 }, { key: "t_50_kills_s", label: "To fifty crows", unit: "s" }, { key: "sim_active_s", label: "Played", unit: "s" },
+        { key: "hero", label: "Hero", note: "day" },
+        { key: "kill_events", label: "Kills" }, { key: "crow_kills", label: "Crows" }, { key: "skeleton_kills", label: "Skeletons" },
+        ...(soldiers ? [{ key: "soldier_kills", label: "Soldiers" }] : []),
+        { key: "kills_per_min", label: "Kills a minute", digits: 1 }, { key: "t_50_kills_s", label: "To fifty crows", digits: 1, unit: "s" }, { key: "sim_active_s", label: "Played", digits: 1, unit: "s" },
         { key: "last_map", label: "Last map" }, { key: "ending", label: "Ending" },
       ]} />
     </details>
@@ -121,20 +138,34 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
     )}
     <details>
       <summary>What the counts leave out</summary>
-      <DataTable query={q.action_notes} caption="Actions with a limit on what the log shows" />
+      <ul class="notes">
+        {q.action_notes.rows.map((_, row) => (
+          <li><b><Num from={q.action_notes} column="action" row={row} /></b> <Num from={q.action_notes} column="note" row={row} /> <small><Num from={q.action_notes} column="counted_from" row={row} /></small></li>
+        ))}
+      </ul>
     </details>
     <Sql query={q.actions} />
   </Band>
 
   <Band ground="castle" id="bosses">
     <Fragment slot="title"><Num from={q.fights} column="title" /></Fragment>
-    {q.replay_runs.rows.length > 0 && <p class="lede"><Num from={q.fights} column="runs_text" /> fought a boss.</p>}
+    {q.replay_runs.rows.length > 0 && <p class="lede"><Num from={q.fights} column="runs_text" /> met a boss. The minotaur hunts through the whole maze, so his fight starts when he is on the map. In a siege, a boss can walk in during normal play.</p>}
     <ul class="rows">{q.bosses.rows.map((_, row) => <Boss bosses={q.bosses} row={row} />)}</ul>
     <Sql query={q.bosses} />
   </Band>
 
   <Band ground="bastion" id="stages">
     <Fragment slot="title"><Num from={q.past_first} column="title" /></Fragment>
+    {q.funnel.rows.length > 0 && (
+      <ol class="funnel" aria-label="How far the runs get, up to a win">
+        {q.funnel.rows.map((r, row) => (
+          <li><span><Num from={q.funnel} column="step" row={row} /></span><span class="track"><i style={`width:${r.runs_pct}%`} /></span><b><Num from={q.funnel} column="runs_text" row={row} /></b></li>
+        ))}
+      </ol>
+    )}
+    {q.run_endings.rows.length > 0 && <p class="lede"><Num from={q.run_endings} column="sentence" /></p>}
+    <Sql query={q.funnel} />
+    <h3 class="maps">The maps they saw</h3>
     <p class="lede">The length of the ground is the share of all runs that got to the map.</p>
     <ul class="rows">{q.maps.rows.map((_, row) => <Stage maps={q.maps} row={row} />)}</ul>
     <Sql query={q.maps} />
@@ -153,7 +184,7 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
         {q.burst_sizes.rows.length > 0 && (
           <p class="share"><Num from={q.groups} column="multi_kills_pct" row={0} digits={0} unit="%" /></p>
           <p>of all kills came in a burst of two or more.</p>
-          <Chart query={q.burst_sizes} title="Kills by the size of the burst" alt="Bars. Each bar is the number of kills that came in bursts of that size." draw={drawSizes(q.burst_sizes.rows)} />
+          <Chart query={q.burst_sizes} title="Kills by the size of the burst" alt="Bars. Each bar is the number of kills that came in bursts of that size." draw={drawSizes(q.burst_sizes.rows, "burst")} columns={sizeColumns("burst")} />
         )}
       </article>
       <article class="card">
@@ -162,15 +193,15 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
         {q.streak_sizes.rows.length > 0 && (
           <p class="share"><Num from={q.groups} column="multi_kills_pct" row={1} digits={0} unit="%" /></p>
           <p>of all kills came in a streak of two or more. <Num from={q.groups} column="title" row={1} />.</p>
-          <Chart query={q.streak_sizes} title="Kills by the size of the streak" alt="Bars. Each bar is the number of kills that came in streaks of that size." draw={drawSizes(q.streak_sizes.rows)} />
+          <Chart query={q.streak_sizes} title="Kills by the size of the streak" alt="Bars. Each bar is the number of kills that came in streaks of that size." draw={drawSizes(q.streak_sizes.rows, "streak")} columns={sizeColumns("streak")} />
         )}
       </article>
     </div>
     {q.hero_groups.rows.length > 0 && (
-      <DataTable query={q.hero_groups} caption="Bursts and streaks of each hero" columns={[
+      <div class="groups"><DataTable query={q.hero_groups} caption="Bursts and streaks of each hero" columns={[
         { key: "hero", label: "Hero" }, { key: "biggest_burst", label: "Biggest burst" }, { key: "kills_per_burst", label: "Kills a burst", digits: 2 },
         { key: "longest_streak", label: "Longest streak" }, { key: "kills_per_streak", label: "Kills a streak", digits: 2 },
-      ]} />
+      ]} /></div>
     )}
     <a class="go" href={LINKS.game}>Beat these runs</a> <a class="go alt" href={url("/tuning#bosses")}>How the fights are balanced</a>
   </Band>
@@ -222,6 +253,17 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
   .waiting .card { flex: 1 1 260px; }
   .shadow { filter: brightness(0) invert(.36); }
   .rows { margin-top: 24px; }
+  .notes { columns: 2 380px; column-gap: 32px; font-size: 16px; }
+  .notes li { break-inside: avoid; padding-bottom: 14px; }
+  .notes b { display: block; font: 700 17px/1.35 var(--term); }
+  .notes small { display: block; font-size: 14px; color: var(--bone-dim); overflow-wrap: anywhere; }
+  .funnel { margin-top: 24px; max-width: 900px; }
+  .funnel li { display: grid; grid-template-columns: 220px minmax(0, 1fr) 180px; gap: 2px 18px; align-items: center; padding: 6px 0; }
+  .funnel .track { height: 16px; background: var(--rule); }
+  .funnel i { display: block; height: 100%; background: var(--crow); }
+  .funnel b { font-family: var(--term); }
+  .maps { margin-top: 44px; }
+  .groups { max-width: 760px; }
   .skulls { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 10px; }
   .skulls path { fill: var(--gold); }
   .share { font: 700 clamp(30px, 4vw, 42px)/1.1 var(--term); color: var(--phosphor); margin-top: 12px; }
@@ -231,6 +273,8 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
     .totals :global(svg) { height: 40px; }
     .totals p > span:last-child { font-size: 15px; }
     fieldset { grid-template-columns: 1fr 1fr; }
+    .funnel li { grid-template-columns: 1fr auto; }
+    .funnel .track { grid-row: 2; grid-column: 1 / -1; }
     .pick { grid-template-columns: 36px 1fr; padding: 8px; }
     .party > :global(:nth-child(n + 3)), .flock { display: none; }
   }

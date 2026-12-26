@@ -36,24 +36,25 @@ FROM refused_by_reason
 ORDER BY records DESC, reason
 LIMIT 6
 
--- name: wizard_shots
--- character_combat counts only shots that a hero fired. A mark in the drawing
--- stands for 1, 2, 5, 10 ... shots, so there are never more than 90 marks.
+-- name: wizard_bolts
+-- hero_actions counts what a hero did, and has one row for the bolt of the wizard.
+-- His broom has its own row, so it is not in this count. A mark in the drawing
+-- stands for 1, 2, 5, 10 ... bolts, so there are never more than 90 marks.
 WITH wizard AS (
-    SELECT CAST(coalesce(sum(shots), 0) AS INTEGER) AS shots
-    FROM character_combat
-    WHERE character_key = 'wizard'
+    SELECT CAST(coalesce(sum(uses), 0) AS INTEGER) AS bolts
+    FROM hero_actions
+    WHERE character_key = 'wizard' AND action_key = 'bolt'
 ),
 scale AS (
-    SELECT min(step) AS shots_per_mark
+    SELECT min(step) AS bolts_per_mark
     FROM wizard, unnest([1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 100000]) AS u (step)
-    WHERE shots <= 90 * step
+    WHERE bolts <= 90 * step
 )
-SELECT shots,
-       CASE WHEN shots = 1 THEN 'shot' ELSE 'shots' END AS shots_word,
-       CAST(ceil(shots / shots_per_mark) AS INTEGER) AS marks,
-       CASE WHEN shots_per_mark = 1 THEN 'One mark is 1 shot.'
-            ELSE format('One mark is {:,} shots.', shots_per_mark)
+SELECT bolts,
+       CASE WHEN bolts = 1 THEN 'magic bolt' ELSE 'magic bolts' END AS bolts_word,
+       CAST(ceil(bolts / bolts_per_mark) AS INTEGER) AS marks,
+       CASE WHEN bolts_per_mark = 1 THEN 'One mark is 1 bolt.'
+            ELSE format('One mark is {:,} bolts.', bolts_per_mark)
        END AS mark_text
 FROM wizard CROSS JOIN scale
 
@@ -163,7 +164,7 @@ SELECT hero_key,
        END AS played,
        outcome = 'died' AS died,
        CASE outcome
-         WHEN 'unresolved, page load ended first' THEN 'Page closed'
+         WHEN 'unresolved, page load ended first' THEN 'No ending in the log'
          ELSE upper(left(outcome, 1)) || substr(outcome, 2)
        END AS ending
 FROM clock

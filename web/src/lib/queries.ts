@@ -6,9 +6,17 @@ import { show, type NumberFormat, type Value } from "./format.ts";
 /** One result row, by column name. */
 export type Row = Record<string, Value>;
 
+/** One column of a table: the column of the query, its heading and how a number reads. */
+export interface Column extends NumberFormat {
+  key: string;
+  label: string;
+  /** The column with a small text under the value. */
+  note?: string;
+}
+
 /** One named query of a page, with its SQL and its result. */
 export interface Query {
-  /** `<file>/<name>`, for example `sample/runs`. */
+  /** `<file>/<name>`, for example `play/runs`. */
   id: string;
   sql: string;
   columns: { name: string; numeric: boolean }[];

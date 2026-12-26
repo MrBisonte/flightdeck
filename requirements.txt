@@ -1,4 +1,5 @@
-# Runtime
+# Runtime. The fetch job of .github/workflows/ci.yml installs these two alone, by
+# name, with the versions of this file.
 # The same version as the CLI in .github/workflows/ci.yml. tests/test_toolchain.py
 # compares them.
 duckdb==2.0.1

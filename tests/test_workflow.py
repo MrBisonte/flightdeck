@@ -2,7 +2,10 @@
 
 A workflow runs on GitHub only, so these tests read the file.
 """
+import ast
 import pathlib
+import re
+import sys
 
 import pytest
 import yaml
@@ -13,6 +16,8 @@ JOBS = WORKFLOW["jobs"]
 #: YAML 1.1 reads the key `on` as true.
 TRIGGERS = WORKFLOW[True]
 SECRETS = {"FLIGHT_READ_KEY", "RECORDING_CODE_KEY"}
+#: A package whose name on PyPI is not the name of its module.
+PACKAGE_OF = {"yaml": "PyYAML"}
 
 
 def steps_with_secrets() -> list[tuple[str, dict]]:
@@ -69,13 +74,48 @@ def test_the_tests_run_before_the_store_arrives_and_the_site_after():
         < position("npm run build")
 
 
-@pytest.mark.parametrize("job", ["fetch", "game-schema"])
-def test_a_job_that_waits_for_another_computer_has_a_limit(job):
-    assert JOBS[job]["timeout-minutes"] <= 30
+@pytest.mark.parametrize("job, minutes", [
+    ("fetch", 30), ("game-schema", 30), ("test", 20), ("deploy", 10)])
+def test_a_job_that_waits_for_another_computer_has_a_limit(job, minutes):
+    assert JOBS[job]["timeout-minutes"] <= minutes
 
 
-def test_the_preview_is_published_at_the_address_it_was_built_for():
-    """A page built for one base path has broken links under another one."""
-    (step,) = [s for s in JOBS["test"]["steps"] if "SITE_BASE" in s.get("env", {})]
-    published = step["env"]["SITE_BASE"].removeprefix("flightdeck/")
-    assert step["run"].rstrip().endswith(f"cp -r web/dist site/dist/{published}")
+def test_every_job_has_a_limit():
+    assert [name for name, job in JOBS.items() if "timeout-minutes" not in job] == []
+
+
+def imported_by(script: pathlib.Path, seen: set[pathlib.Path]) -> set[str]:
+    """The modules that a script imports and that are no file beside it, through the
+    files beside it."""
+    seen.add(script)
+    names = set()
+    for node in ast.walk(ast.parse(script.read_text(encoding="utf-8"))):
+        found = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                 else [node.module] if isinstance(node, ast.ImportFrom) else [])
+        for name in (n.split(".")[0] for n in found):
+            beside = script.with_name(f"{name}.py")
+            if not beside.exists():
+                names.add(name)
+            elif beside not in seen:
+                names |= imported_by(beside, seen)
+    return names
+
+
+def test_the_copy_installs_only_what_it_imports():
+    """The job with the secrets runs no package that it does not need, and
+    requirements.txt stays the one home of a version."""
+    (install,) = [s["run"] for s in JOBS["fetch"]["steps"] if s.get("name") == "Install"]
+    assert "-r requirements.txt" not in install and not re.search(r"\d", install)
+    installed = set(re.search(r"\^\((.+?)\)", install)[1].split("|"))
+    imported = imported_by(ROOT / "scripts" / "recordings.py", set()) - sys.stdlib_module_names
+    assert installed == {PACKAGE_OF.get(name, name) for name in imported}
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    assert all(re.search(rf"^{name}[=<>]", requirements, re.MULTILINE) for name in installed)
+
+
+def test_the_folder_that_the_build_writes_is_published():
+    steps = JOBS["test"]["steps"]
+    build = next(i for i, s in enumerate(steps) if "npm run build --prefix web" in s.get("run", ""))
+    upload = next(i for i, s in enumerate(steps) if "upload-pages-artifact" in s.get("uses", ""))
+    assert build < upload
+    assert steps[upload]["with"]["path"] == "web/dist"

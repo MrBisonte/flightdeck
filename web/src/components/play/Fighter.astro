@@ -1,7 +1,7 @@
 ---
 /** A hero or a boss. One with no drawing gets a question mark, so the page works for a boss nobody drew yet. */
-import raw from "../../assets/sprites.svg?raw";
 import { drawing, pixels, type Pose } from "../../lib/play.ts";
+import { SHEET } from "../../lib/sheet.ts";
 import Sprite from "../Sprite.astro";
 
 interface Props {
@@ -12,8 +12,7 @@ interface Props {
   scale?: number;
 }
 const { who, pose, scale = 1 } = Astro.props;
-const sheet = new Set([...raw.matchAll(/<symbol id="(\w+)"/g)].map((m) => m[1]!));
-const name = drawing(sheet, who, pose);
+const name = drawing(SHEET, who, pose);
 const UNKNOWN = pixels([".#####.", "##...##", "....##.", "...##..", "...##..", ".......", "...##.."]);
 ---
 {name

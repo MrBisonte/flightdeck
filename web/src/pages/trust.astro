@@ -10,12 +10,12 @@ import Balance from "../components/trust/Balance.astro";
 import Clocks from "../components/trust/Clocks.astro";
 import Privacy from "../components/trust/Privacy.astro";
 import Base from "../layouts/Base.astro";
-import { loadQueries } from "../lib/queries.ts";
+import { cell, loadQueries } from "../lib/queries.ts";
 import { LINKS, url } from "../lib/site.ts";
 import { drawClocks, drawSilences, source } from "../lib/trust.ts";
 
 const {
-  records, one_run, clock_lanes, skew, refusals, copy_job, flags, unknown, silences, silence_total, losses, counter,
+  records, one_run, clock_lanes, skew, refusals, copy_job, flags, unknown, silences, silence_total, losses, busiest, counter,
 } = await loadQueries("trust");
 
 const SECTIONS = [
@@ -47,6 +47,9 @@ const SECTIONS = [
           title="One run on two clocks"
           alt="Two bars for one run. The server clock runs from start to end. The game clock runs only in some parts of it."
           draw={drawClocks(clock_lanes)}
+          columns={[
+            { key: "clock", label: "Clock" }, { key: "from_minute", label: "Runs from, minute", digits: 1 }, { key: "to_minute", label: "To, minute", digits: 1 },
+          ]}
           legend={[{ label: "Server clock runs", color: "--crow" }, { label: "Game clock runs", color: "--ice" }, { label: "Clock stands still", color: "--line" }]}
         />
         <div class="columns rates">
@@ -132,9 +135,15 @@ const SECTIONS = [
     <p class="lede">A record should arrive each second. <Num from={silence_total} column="silences" /> <Num from={silence_total} column="sentence" /> <Num from={silence_total} column="open_question" /></p>
     <Chart
       query={silences}
-      title="Silences by cause and length"
-      alt="A grid of circles. Each row is a cause and each column is a length. A larger circle means more silences."
+      title="Silences by cause"
+      alt="One bar per cause. The longest bar is the cause with the most silences. The silences with no explanation come first."
       draw={drawSilences(silences, "No explanation")}
+      columns={[
+        { key: "cause", label: "Cause" }, { key: "silences", label: "Silences" }, { key: "under_half_a_minute", label: "Under half a minute" },
+        { key: "about_a_minute", label: "About a minute" }, { key: "up_to_ten_minutes", label: "Up to ten minutes" },
+        { key: "up_to_an_hour", label: "Up to an hour" }, { key: "over_an_hour", label: "Over an hour" },
+        { key: "longest", label: "Longest" },
+      ]}
       legend={[{ label: "Explained", color: "--crow" }, { label: "Not explained", color: "--gold" }]}
     />
     <p class="lede">A browser slows the timer of a hidden tab to about once a minute. A computer that sleeps stops it. Without a cause of this kind, a silence stays open.</p>
@@ -142,21 +151,32 @@ const SECTIONS = [
     <div class="columns">
       <article class="card">
         <h3>A lost event leaves a hole</h3>
-        <svg class="holes" viewBox="0 0 208 32" role="img" aria-label="Six numbered events. The fourth is missing, so there is a hole.">
+        <p class="figure"><b class:list={{ bad: cell(losses, "lost_events") !== 0 }}><Num from={losses} column="lost_events" /></b> <Num from={losses} column="lost_word" /></p>
+        <p>The game numbers its events. <Num from={losses} column="received" /> arrived.</p>
+        <svg class="holes" viewBox="0 0 208 32" role="img" aria-label="An example, not data: six numbered events. The fourth never arrived, so there is a hole.">
           {[1, 2, 3, 4, 5, 6].map((n, i) => (
             <g transform={`translate(${i * 35} 0)`}>
-              <rect x="1" y="1" width="30" height="30" fill={n === 4 ? "none" : "var(--crow)"} stroke={n === 4 ? "var(--refused)" : "var(--crow)"} stroke-width="2" />
+              <rect x="1" y="1" width="30" height="30" fill={n === 4 ? "none" : "var(--line)"} stroke={n === 4 ? "var(--refused)" : "var(--line)"} stroke-width="2" stroke-dasharray={n === 4 ? "5 4" : undefined} />
               {n !== 4 && <text x="16" y="22" text-anchor="middle">{n}</text>}
             </g>
           ))}
         </svg>
-        <p>The game numbers its events. <Num from={losses} column="received" /> arrived. <Num from={losses} column="lost" /></p>
-        <p class="dim">This check cannot see an event lost before the first one or after the last one of a page.</p>
+        <p class="dim">Example: the fourth event never arrived. The check cannot see a loss before the first event or after the last one of a page.</p>
         <Sql query={losses} />
       </article>
+      {busiest.rows.length > 0 && (
+        <article class="card">
+          <h3>The busiest record</h3>
+          <p class="figure"><b><Num from={busiest} column="events" /></b> <Num from={busiest} column="events_word" /> in one record</p>
+          <p>The recorder can put <Num from={busiest} column="most" /> in a record, and drops the rest. The bar is that limit.</p>
+          <div class="limit" aria-hidden="true"><i style={`width:${cell(busiest, "of_limit_pct")}%`} /></div>
+          <p class="dim"><Num from={busiest} column="of_limit_pct" digits={1} unit="%" /> of the limit</p>
+          <Sql query={busiest} />
+        </article>
+      )}
       <article class="card">
         <h3>Two counts of the same crows</h3>
-        <ul class="versus"><li><Sprite name="crow1" scale={2} />on the screen</li><li><Sprite name="crow_down" scale={2} />in the events</li></ul>
+        <p class="equal"><Num from={counter} column="sum" /></p>
         <p>The screen of the game counts the crows that die. The events list each one. The two are equal on <Num from={counter} column="equal_runs" /> of <Num from={counter} column="runs" /> runs.</p>
         <Sql query={counter} />
       </article>
@@ -200,6 +220,7 @@ const SECTIONS = [
   .rates { margin-top: 22px; }
   .example :global(.table) { max-width: 760px; }
   .example :global(td + td) { white-space: nowrap; }
+  .example :global(:is(th + th, td + td)) { text-align: right; }
   .rates > :global(:first-child .value) { color: var(--refused); }
   code { font: 16px/1.4 var(--code); overflow-wrap: anywhere; }
   .reasons { display: grid; gap: 12px; margin-top: 22px; }
@@ -213,9 +234,13 @@ const SECTIONS = [
   .no { color: var(--refused); }
   .none { display: flex; gap: 24px; align-items: center; }
   .holes { width: 208px; max-width: 100%; margin: 18px 0; }
-  .holes text { font: 700 16px var(--term); fill: #000; }
-  .versus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; margin: 18px 0; }
-  .versus li { display: flex; align-items: center; gap: 12px; }
+  .holes text { font: 700 16px var(--term); fill: var(--bone); }
+  .figure { margin: 10px 0 6px; font: 700 18px/1.2 var(--term); }
+  .figure b { font-size: 38px; color: var(--phosphor); }
+  .figure .bad { color: var(--refused); }
+  .equal { margin: 14px 0 10px; font: 700 20px/1.35 var(--term); }
+  .limit { height: 20px; margin-top: 18px; border: 2px solid var(--bone-dim); }
+  .limit i { display: block; height: 100%; min-width: 2px; background: var(--crow); }
   .card .dim { margin-top: 8px; }
   .delete { margin-top: 44px; }
   .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 14px; margin-top: 18px; }

@@ -4,7 +4,8 @@
 |---|---|
 | Status | Accepted |
 | Date | 2026-09-10 |
-| Relates to | `docs/hlad.md` section 2.1, `site/src/explore.md` |
+| Amended | 2026-12-27. [ADR 0005](0005-build-the-site-with-astro.md) replaced Observable Framework. The decision stands: the reader's SQL runs in the reader's tab. The parts about Framework, its eager load and its size limit describe the old site, whose folder `site/` is in the git history |
+| Relates to | `docs/hlad.md` section 2.1, `web/src/pages/explore.astro` |
 
 ---
 

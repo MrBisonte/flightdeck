@@ -1,7 +1,7 @@
 ---
 /** A chart drawn at build time, with a legend, its numbers as a table and its SQL. */
 import { drawChart, type Draw } from "../lib/chart.ts";
-import type { Query } from "../lib/queries.ts";
+import type { Column, Query } from "../lib/queries.ts";
 import DataTable from "./DataTable.astro";
 import Sql from "./Sql.astro";
 
@@ -13,19 +13,22 @@ interface Props {
   alt: string;
   /** Returns the options of `Plot.plot`. */
   draw: Draw;
+  /** The columns of the numbers table, with the heading and the unit of each. */
+  columns: Column[];
   /** The colours of the marks. `color` is a token, for example `--crow`. */
   legend?: { label: string; color: `--${string}` }[];
 }
-const { query, title, alt, draw, legend = [] } = Astro.props;
+const { query, title, alt, draw, columns, legend = [] } = Astro.props;
 ---
 <figure class="chart">
   <figcaption>{title}</figcaption>
   {legend.length > 0 && <ul>{legend.map((l) => <li><i style={`background:var(${l.color})`} />{l.label}</li>)}</ul>}
   <div class="drawing wide" set:html={drawChart("wide", draw, alt)} />
+  <div class="drawing middle" set:html={drawChart("middle", draw, alt)} />
   <div class="drawing narrow" set:html={drawChart("narrow", draw, alt)} />
   <details>
     <summary>Show the numbers</summary>
-    <DataTable query={query} caption={title} />
+    <DataTable query={query} caption={title} columns={columns} />
   </details>
   <Sql query={query} />
 </figure>
@@ -37,8 +40,9 @@ const { query, title, alt, draw, legend = [] } = Astro.props;
   .drawing { margin-top: 12px; }
   .drawing :global(svg) { width: 100%; height: auto; font: 14px var(--read); overflow: visible; }
   .wide { max-width: 1000px; }
-  .narrow { max-width: 480px; }
-  /* Under 720 pixels the text of the wide drawing is too small to read. */
-  @container (width >= 720px) { .narrow { display: none; } }
-  @container (width < 720px) { .wide { display: none; } }
+  .middle { max-width: 600px; }
+  /* Each drawing shows at about its own size, so its text stays near 14 pixels. */
+  @container (width >= 720px) { .middle, .narrow { display: none; } }
+  @container (440px <= width < 720px) { .wide, .narrow { display: none; } }
+  @container (width < 440px) { .wide, .middle { display: none; } }
 </style>

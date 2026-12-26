@@ -138,25 +138,23 @@ played AS (
     FROM build_hero_balance
     WHERE build = 'every build' AND runs > 0
 ),
--- Every played hero with every version, so a hero nobody picked in a version still has a row.
 pairs AS (
-    SELECT p.character_key, p.all_runs, n.build, n.build_seq, coalesce(b.runs, 0) AS runs,
+    SELECT p.character_key, p.all_runs, n.build, n.build_seq, b.runs,
            b.kills_per_min, b.hits_taken_per_min, b.deaths, b.death_pct,
            coalesce(b.boss_encounters, 0) AS fights, b.boss_defeated, b.boss_defeated_pct
     FROM played p
     CROSS JOIN newest n
-    LEFT JOIN build_hero_balance b ON b.build = n.build AND b.character_key = p.character_key
+    JOIN build_hero_balance b ON b.build = n.build AND b.character_key = p.character_key
+    WHERE b.runs > 0
 )
 SELECT character_key AS hero,
        build,
        runs,
-       CASE WHEN runs = 0 THEN 'none' WHEN runs < min_runs THEN 'too few' ELSE 'enough' END AS run_sample,
+       CASE WHEN runs < min_runs THEN 'too few' ELSE 'enough' END AS run_sample,
        kills_per_min,
        hits_taken_per_min,
        death_pct,
-       CASE runs WHEN 0 THEN 'no runs'
-         ELSE deaths || ' of ' || runs || CASE runs WHEN 1 THEN ' run' ELSE ' runs' END
-       END AS deaths_of,
+       deaths || ' of ' || runs || CASE runs WHEN 1 THEN ' run' ELSE ' runs' END AS deaths_of,
        boss_defeated_pct,
        CASE fights WHEN 0 THEN 'no fights'
          ELSE boss_defeated || ' of ' || fights || CASE fights WHEN 1 THEN ' fight' ELSE ' fights' END
@@ -165,6 +163,26 @@ SELECT character_key AS hero,
 FROM pairs, rule
 ORDER BY all_runs DESC, hero, build_seq
 LIMIT 80
+
+-- name: hero_versions_absent
+-- The played heroes that nobody picked in a version. No row when there is none.
+WITH newest AS (
+    SELECT build, build_seq, runs
+    FROM build_summary
+    ORDER BY build_seq DESC
+    LIMIT 4 -- newest_groups
+),
+absent AS (
+    SELECT n.build_seq, string_agg(p.character_key, ', ' ORDER BY p.character_key) || ' in ' || n.build AS part
+    FROM newest n
+    JOIN build_hero_balance p ON p.build = 'every build' AND p.runs > 0
+    LEFT JOIN build_hero_balance b ON b.build = n.build AND b.character_key = p.character_key
+    WHERE n.runs > 0 AND coalesce(b.runs, 0) = 0
+    GROUP BY n.build_seq, n.build
+)
+SELECT 'Not played: ' || string_agg(part, '; ' ORDER BY build_seq) || '.' AS sentence
+FROM absent
+HAVING count(*) > 0
 
 -- name: bosses
 WITH rule AS (
@@ -225,19 +243,23 @@ WITH finished AS (
 shown AS (
     SELECT * FROM finished WHERE newest_first <= 40 -- newest_fights
 ),
--- The smallest step that puts the longest fight in one of the first 20 steps.
+-- The smallest step that puts 9 of 10 fights in the first 20 steps. A longer fight
+-- goes in the step after those, so one long fight does not press the others together.
 step AS (
     SELECT coalesce(min(s.seconds), 600) AS seconds
     FROM (SELECT unnest([5, 10, 20, 30, 60, 120, 300]) AS seconds) s
-    WHERE s.seconds * 20 > (SELECT max(sim_active_s) FROM shown)
+    WHERE s.seconds * 20 > (SELECT quantile_cont(sim_active_s, 0.9) FROM shown)
 ),
 stepped AS (
     SELECT boss, winner, fights, encounter_id,
-           CAST(floor(sim_active_s / seconds) * seconds AS INTEGER) AS from_s,
-           CAST((floor(sim_active_s / seconds) + 1) * seconds AS INTEGER) AS to_s
+           CAST(least(floor(sim_active_s / seconds), 20) * seconds AS INTEGER) AS from_s,
+           CAST(seconds AS INTEGER) AS seconds
     FROM shown, step
 )
-SELECT boss, from_s, to_s, winner,
+SELECT boss, from_s, from_s + seconds AS to_s,
+       CASE WHEN from_s = 20 * seconds THEN from_s || ' s or more'
+            ELSE from_s || ' to ' || (from_s + seconds) || ' s' END AS length_text,
+       winner,
        row_number() OVER (PARTITION BY boss, from_s ORDER BY winner DESC, encounter_id) AS place
 FROM stepped
 ORDER BY fights DESC, boss, from_s, place

@@ -76,18 +76,18 @@ const cursor = track.map((r) => ({ x: r.x_s, kills: r.kills, hp: r.hp, place: r.
       </div>
     </div>
     <svg class="marks" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><path d={marks} /></svg>
+    <p class="name"><span><Num from={runs} column="kills_label" row={row} /></span></p>
     <div class="panel kills">
       {ticks(kills * 0.9, COUNT_STEPS, 4).slice(1).map((t) => <i style={`bottom:${(100 * t) / kills}%`}><span data-fixed>{t}</span></i>)}
       <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Kills so far, from the start to the end of the run. The list under the drawing has the values at each moment.">
         <path class="fill" d={`${killLine}V100H0Z`} /><path class="line" d={killLine} />
       </svg>
-      <b><Num from={runs} column="kills_text" row={row} /></b>
     </div>
+    <p class="name"><span><Num from={runs} column="hp_text" row={row} /></span></p>
     <div class="panel health">
       <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Health, from the start to the end of the run. The list under the drawing has the values at each moment.">
         <path class="fill" d={`${healthLine}V100H0Z`} /><path class="line" d={healthLine} />
       </svg>
-      <b><Num from={runs} column="hp_text" row={row} /></b>
     </div>
     {bands.map((b) => <div class:list={["band", b.value]} style={span(b)}></div>)}
     <div class="line-now" data-line hidden></div>
@@ -114,7 +114,8 @@ const cursor = track.map((r) => ({ x: r.x_s, kills: r.kills, hp: r.hp, place: r.
   <script is:inline type="application/json" data-track set:html={JSON.stringify(cursor).replaceAll("<", "\\u003c")} />
 </div>
 <style>
-  .plot { --scene: 128px; position: relative; user-select: none; }
+  /* The scene has room for the tallest boss, 70 drawing pixels, at two screen pixels each. */
+  .plot { --scene: 160px; position: relative; user-select: none; }
   .flags { position: relative; height: calc(var(--wide) * 24px); }
   .flags li, .flag { font: 700 15px/20px var(--term); min-width: 20px; height: 20px; text-align: center; background: var(--bone); color: var(--title); }
   .flags li { position: absolute; left: calc(var(--at) * 1%); bottom: calc(var(--w) * 24px); transform: translateX(calc(var(--at) * -1%)); }
@@ -131,13 +132,14 @@ const cursor = track.map((r) => ({ x: r.x_s, kills: r.kills, hp: r.hp, place: r.
   .castle { --floor: #22252d; --wall: url("../../assets/tiles/castle.png"); }
   .maze { --floor: #2a211a; --wall: url("../../assets/tiles/maze.png"); }
   .bastion { --floor: #2b261e; --wall: url("../../assets/tiles/bastion.png"); }
-  .stands { position: absolute; bottom: 26px; left: calc(var(--at) * 1%); transform: translateX(calc(var(--at) * -1%)) scale(2); transform-origin: calc(var(--at) * 1%) 100%; }
+  .stands { position: absolute; bottom: 20px; left: calc(var(--at) * 1%); transform: translateX(calc(var(--at) * -1%)) scale(2); transform-origin: calc(var(--at) * 1%) 100%; }
 
   .marks { width: 100%; height: 12px; margin-top: 6px; }
   .marks path { stroke: var(--bone); stroke-width: 2; vector-effect: non-scaling-stroke; }
-  .panel { position: relative; margin-top: 6px; background: var(--panel); border-bottom: 1px solid var(--bone-dim); }
+  .name { position: relative; z-index: 1; margin-top: 6px; font: 700 16px/24px var(--term); }
+  .name span { background: var(--ground); padding-right: 8px; }
+  .panel { position: relative; background: var(--panel); border-bottom: 1px solid var(--bone-dim); }
   .panel svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .panel b { position: absolute; left: 6px; top: 2px; font: 700 16px/1.4 var(--term); background: var(--panel); padding: 0 6px; z-index: 2; }
   .panel i { position: absolute; left: 0; right: 0; border-top: 1px solid var(--rule); }
   .panel i span { position: absolute; right: 0; bottom: 0; font: 400 14px/1.2 var(--read); color: var(--bone-dim); }
   .line { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
@@ -174,10 +176,10 @@ const cursor = track.map((r) => ({ x: r.x_s, kills: r.kills, hp: r.hp, place: r.
     .band { top: calc(var(--narrow) * 24px); }
     .flags li { bottom: calc(var(--n) * 24px); }
     .flags li::after { height: calc(var(--n) * 24px + 4px); }
-    .plot { --scene: 84px; }
+    .plot { --scene: 88px; }
     .forest { background-size: 640px 80px; }
     .castle, .maze, .bastion { background: linear-gradient(transparent 32px, var(--floor) 0), var(--wall) 0 0 / 640px 32px repeat-x; }
-    .stands { bottom: 24px; transform: translateX(calc(var(--at) * -1%)); }
+    .stands { bottom: 18px; transform: translateX(calc(var(--at) * -1%)); }
     .crowded, .odd { display: none; }
     .kills { height: 140px; }
   }

@@ -33,8 +33,10 @@ from typing import Callable, Iterable
 
 import duckdb
 
+import check_game_schema
 from recording_rows import (CODE_LENGTH, STORE_COLUMNS, CodeKey, PageLoad, RecordingError,
                             Refusal, Refused, SafeRows, session_of)
+from recording_rules import Names
 from recording_server import Confirmation, Listed, NoAnswer, RecordingServer, ServerError
 from recording_store import (DELETED, LAST_FETCH, MONTH_FILE, FolderStore, ReleaseStore, Store,
                              month_file)
@@ -66,7 +68,15 @@ class Library:
 
     def __init__(self, con: duckdb.DuckDBPyConnection, store: Store, work: pathlib.Path) -> None:
         self._con, self._store, self._work = con, store, work
+        self.read_deleted()
+
+    def read_deleted(self) -> int:
+        """Read the deleted codes from the store again. Returns how many there are.
+
+        A delete runs on another computer, at any moment of a fetch.
+        """
         self._table(DELETED, "deleted", "code_tag VARCHAR, deleted_at TIMESTAMPTZ")
+        return self._con.execute("SELECT count(*) FROM deleted").fetchone()[0]
 
     def _table(self, name: str, table: str, columns: str) -> None:
         self._con.execute(f"CREATE OR REPLACE TEMP TABLE {table} ({columns})")
@@ -124,7 +134,9 @@ class Library:
         return page_loads, rows
 
     def add_fresh(self, month: str) -> None:
-        """Put the rows of `fresh` in a month, in place of what those page loads had."""
+        """Put the rows of `fresh` in a month, in place of what those page loads had.
+        A code that was deleted since the fetch started gets no row."""
+        self.read_deleted()
         self._load(month)
         self._con.execute("DELETE FROM stored WHERE (session_id, page_load) IN "
                           "(SELECT (session_id, page_load) FROM fresh)")
@@ -193,6 +205,7 @@ class Copy:
 
     recording: Listed
     sha256: str
+    code_tag: str | None = None           # None when the name gives no code
     month: str | None = None              # None when nothing of it is stored
     refusal: Refusal | None = None        # why, unless its code is deleted
 
@@ -200,13 +213,16 @@ class Copy:
 class Fetch:
     """One run. A recording is confirmed after the store holds it, never before. One
     that the store must not hold is confirmed for a deleted code, or after 25 days of
-    runs that refused it."""
+    runs that refused it.
+
+    A delete can run during the fetch. The deleted codes are read again before each
+    write to the store and before the confirmations, so the delete wins."""
 
     def __init__(self, server: RecordingServer, key: CodeKey, con, books: Library,
-                 work: pathlib.Path, now: float) -> None:
+                 work: pathlib.Path, now: float, names: Names) -> None:
         self._now, self.running_since = now, books.running_since(now)
         self._server, self._key, self._books, self._work = server, key, books, work
-        self._rows = SafeRows(con, key)
+        self._rows = SafeRows(con, key, names)
         self.report = FetchReport()
 
     def run(self, max_bytes: int = MAX_BYTES) -> FetchReport:
@@ -216,10 +232,17 @@ class Fetch:
         copies = [copy for r in waiting if (copy := self._try_copy(r, max_bytes))]
         for month in sorted({c.month for c in copies if c.month}):
             self._books.add_fresh(month)
+        self._remove_what_a_delete_blocked(copies)
         for copy in copies:
             self._confirm(copy)
         self.report.unread_fields = self._rows.unread_fields
         return self.report
+
+    def _remove_what_a_delete_blocked(self, copies: list[Copy]) -> None:
+        """Take out the rows of a code that was deleted while this run wrote them."""
+        self._books.read_deleted()
+        if any(c.month and self._books.is_deleted(c.code_tag) for c in copies):
+            self._books.remove_deleted()
 
     def _try_copy(self, recording: Listed, max_bytes: int) -> Copy | None:
         try:
@@ -248,13 +271,14 @@ class Fetch:
             raise Refused(Refusal.TOO_LARGE)
         local = self._work / "download.jsonl"
         sha256 = self._server.download(recording, local, max_bytes)
-        if self._books.is_deleted(self._key.tag(page.code)):
-            return Copy(recording, sha256)
+        code_tag = self._key.tag(page.code)
+        if self._books.is_deleted(code_tag):
+            return Copy(recording, sha256, code_tag)
         self._rows.read(local)
         self._rows.require_notice(page)
         self._rows.add(page)
         self.report.lines_left_out += self._rows.lines_left_out(page)
-        return Copy(recording, sha256, page.month)
+        return Copy(recording, sha256, code_tag, page.month)
 
     def _confirm(self, copy: Copy) -> None:
         try:
@@ -266,7 +290,7 @@ class Fetch:
             self.report.changed += 1
         elif copy.refusal:
             self.report.let_go.append((label(copy.recording), copy.refusal))
-        elif copy.month is None:
+        elif copy.month is None or self._books.is_deleted(copy.code_tag):
             self.report.blocked += 1
         else:
             self.report.stored += 1
@@ -278,10 +302,10 @@ def label(recording: Listed) -> str:
 
 
 def fetch(store: Store, server: RecordingServer, key: CodeKey, now: Callable[[], float],
-          max_bytes: int = MAX_BYTES) -> FetchReport:
+          names: Names, max_bytes: int = MAX_BYTES) -> FetchReport:
     """Copy what is new. Raises, and confirms nothing more, when the store fails."""
     with library(store) as (con, books, work):
-        job = Fetch(server, key, con, books, work, now())
+        job = Fetch(server, key, con, books, work, now(), names)
         report = job.run(max_bytes)
         if not report.failures:
             books.record_success(now(), report.stored, len(report.refused), job.running_since)
@@ -303,14 +327,12 @@ def describe(report: FetchReport) -> Iterable[str]:
         yield (f"let go    {len(report.let_go)} were refused for 25 days. Confirmed to the server, "
                "not stored")
         yield from named(report.let_go)
-    # The game writes many keys in `data`, so they get a line of their own. Together,
-    # they would push a new field out of the list.
-    data_keys = {name for name in report.unread_fields if name.startswith("events.data.")}
-    for title, names in (("new field", report.unread_fields - data_keys),
-                         ("ignored  ", data_keys)):
-        if names:
-            yield (f"{title} {', '.join(sorted(names)[:MAX_NAMED])}. "
-                   "The pipeline does not read it, so it is not stored")
+    if report.unread_fields:
+        # This log is public, and a sender chooses the names. So it says where they are.
+        places = collections.Counter(name.rpartition(".")[0] or "the record"
+                                     for name in report.unread_fields)
+        counts = ", ".join(f"{count} in {place}" for place, count in sorted(places.items()))
+        yield f"ignored   fields that the pipeline does not read: {counts}. They are not stored"
 
 
 def named(recordings: list[tuple[str, Refusal]]) -> Iterable[str]:
@@ -353,7 +375,7 @@ def fixture_cids(con: duckdb.DuckDBPyConnection) -> set[str]:
 
 
 def import_folder(store: Store, key: CodeKey, folder: pathlib.Path,
-                  cids: frozenset[str]) -> tuple[int, int]:
+                  cids: frozenset[str], names: Names) -> tuple[int, int]:
     """Add the records of the named page loads. Returns page loads and rows.
 
     For recordings older than the notice, which their player approved one by one.
@@ -365,7 +387,7 @@ def import_folder(store: Store, key: CodeKey, folder: pathlib.Path,
             raise RecordingError("One of the ids is in fixtures/raw. Nothing is stored.",
                                  "Take it out of the list. The pipeline reads the fixtures and "
                                  "the store, so it would count that page load twice.")
-        safe, months = SafeRows(con, key), set()
+        safe, months = SafeRows(con, key, names), set()
         for path in sorted(folder.glob("session-*.jsonl")):
             session_id = session_of(path.name)
             if session_id is None:
@@ -414,10 +436,31 @@ def warn(message: str) -> None:
     print(f"::warning::{message}" if os.environ.get("GITHUB_ACTIONS") else f"WARNING: {message}")
 
 
+def game_names(read: Callable[[str], object]) -> Names:
+    """The names a recording may hold: those of the contract and those of the game's
+    schema today. read gives the content of the game's schema, or None when the game
+    publishes none.
+
+    A recording is cleaned by these names, so a run that cannot read them stops here,
+    before it copies or confirms one.
+    """
+    try:
+        schema = read(check_game_schema.URL)
+        if schema is None:
+            print("The game publishes no schema. The names come from contracts/ alone.")
+        return Names.of(schema)
+    except (OSError, ValueError):
+        raise RecordingError(
+            "The game's schema cannot be read, so no name can be checked. "
+            "Nothing is copied or confirmed.",
+            f"Open {check_game_schema.URL} and check that it is the schema file. "
+            "Then run the job again.") from None
+
+
 def run_fetch(args, store: Store) -> int:
     server = RecordingServer(os.environ.get("FLIGHT_SERVER_URL") or SERVER_URL,
                              os.environ.get("FLIGHT_READ_KEY", "").strip())
-    report = fetch(store, server, code_key(), time.time)
+    report = fetch(store, server, code_key(), time.time, game_names(check_game_schema.published))
     print("\n".join(describe(report)))
     if report.refused:
         warn(f"{len(report.refused)} recordings stay on the server and are not in the store.")
@@ -446,7 +489,7 @@ def run_delete(args, store: Store) -> int:
 
 def run_import(args, store: Store) -> int:
     ids = frozenset(args.ids.read_text(encoding="utf-8").split())
-    page_loads, rows = import_folder(store, code_key(), args.folder, ids)
+    page_loads, rows = import_folder(store, code_key(), args.folder, ids, game_names(check_game_schema.published))
     print(f"Imported {rows} records of {page_loads} page loads.")
     return 0
 

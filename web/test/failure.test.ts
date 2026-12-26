@@ -19,7 +19,24 @@ test("a wrong table name points to the list, because DuckDB knows only the table
 });
 
 test("a lost connection says what to do", () => {
-  for (const raw of ["Failed to fetch dynamically imported module: https://x/a.js", "Failed to fetch", "NetworkError when attempting to fetch resource.", "Load failed"]) {
+  for (const raw of ["Failed to fetch dynamically imported module: https://x/a.js", "Failed to fetch", "network error", "Error in input stream", "The network connection was lost.", "NetworkError when attempting to fetch resource.", "Load failed"]) {
     assert.equal(failure(raw), "The download failed. Check the connection, and run the query again.");
   }
+});
+
+test("a JSON error reads as the text form does", () => {
+  const raw = JSON.stringify({ exception_type: "Parser", exception_message: 'syntax error at or near "SELEC"\n\nLINE 1: SELEC 1', position: "0" });
+  assert.equal(failure(raw), 'Parser Error: syntax error at or near "SELEC"\n\nLINE 1: SELEC 1');
+  assert.equal(failure('{"exception_type" is not JSON'), '{"exception_type" is not JSON');
+});
+
+test("an extension file that does not load has no address in the message", () => {
+  const raw = (name: string) => `IO Error: Extension https://x/duckdb-extensions/v1.4.3/wasm_eh/${name}.duckdb_extension.wasm is not available`;
+  assert.equal(failure(raw("parquet")), "The download failed. Check the connection, and run the query again.");
+  assert.equal(failure(raw("httpfs")), 'The query needs the DuckDB extension "httpfs", which this site does not have.');
+});
+
+test("a full memory gives advice that works in a browser", () => {
+  assert.equal(failure("Out of Memory Error: failed to allocate data of size 16.0 MiB\nOr set SET temp_directory='/path/to/tmp.tmp'"),
+    "The query needs more memory than this browser gives DuckDB. Read fewer rows or columns.");
 });

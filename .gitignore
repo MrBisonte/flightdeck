@@ -17,10 +17,7 @@ venv/
 .DS_Store
 Thumbs.db
 
-# Site build output and dependencies.
-site/node_modules/
-site/dist/
-**/.observablehq/cache/
+# Design drafts and the evidence file that CI writes.
 scratch-design/
 docs/qa/ci-check.csv
 # Page captures. Two megabytes of PNG that every build can regenerate, and

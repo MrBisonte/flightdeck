@@ -76,7 +76,74 @@ def test_the_scorecard_names_the_run(warehouse_of):
 def test_the_funnel_carries_its_share(warehouse_of):
     con = warehouse_of(*scored())
     assert con.execute("SELECT runs, runs_pct FROM run_funnel ORDER BY step_seq").fetchall() \
-        == [(2, 100.0), (0, 0.0), (1, 50.0), (0, 0.0), (0, 0.0), (0, 0.0)]
+        == [(2, 100.0), (1, 50.0), (0, 0.0), (0, 0.0), (0, 0.0)]
+
+
+def funnel(con) -> dict[str, int]:
+    return dict(con.execute("SELECT step, runs FROM run_funnel").fetchall())
+
+
+def test_the_funnel_counts_a_win(warehouse_of):
+    """The win screen comes after the run, so no beat of the run holds it."""
+    recording = Recording()
+    recording.beat(state="boss_fight", boss="crowking")
+    recording.beat(state="win", boss=None)
+    assert funnel(warehouse_of(recording))["won"] == 1
+
+
+def test_the_funnel_and_the_fights_count_the_same_runs(warehouse_of):
+    """A siege boss walks in during play, and a pause can end a fight at its entrance."""
+    siege = Recording(cid="page-siege")
+    siege.beat(mode="siege", boss="crowking")
+    siege.beat()
+    paused = Recording(cid="page-paused", srv=FIRST_SRV + 86_400_000)
+    paused.beat(state="boss_entrance", boss="crowking")
+    paused.beat(state="paused")
+    con = warehouse_of(siege, paused)
+    assert funnel(con)["met a boss"] == 2
+    assert con.execute("SELECT count(DISTINCT run_id) FROM fact_boss_encounter").fetchall() == [(2,)]
+
+
+def test_a_second_stage_is_a_second_map(warehouse_of):
+    """The screen between two stages lasts under a second, so a beat can miss it."""
+    recording = Recording()
+    recording.beat()
+    recording.beat(map="castle")
+    assert funnel(warehouse_of(recording))["entered a second stage"] == 1
+
+
+@pytest.mark.parametrize("screen", ["menu", "charselect", "mapselect"])
+def test_a_run_that_ends_on_a_menu_screen_was_left(warehouse_of, screen):
+    recording = Recording()
+    recording.beat()
+    recording.beat(state="paused")
+    recording.beat(state=screen)
+    assert warehouse_of(recording).execute("SELECT outcome FROM fact_run").fetchall() \
+        == [("left to menu",)]
+
+
+def test_the_controls_screen_belongs_to_the_run_it_opened_from(warehouse_of):
+    """The pause menu opens it, and it goes back to the pause menu."""
+    recording = Recording()
+    recording.beat(state="menu")
+    recording.beat(state="controls")
+    recording.beat(state="menu")
+    recording.beat(state="playing", kills=0)
+    recording.beat("CROW_KILLED", kills=1)
+    for screen in ("paused", "controls", "paused", "playing"):
+        recording.beat(state=screen)
+    recording.beat(state="gameover")
+    assert warehouse_of(recording).execute("SELECT kills, duration_s, outcome FROM fact_run").fetchall() \
+        == [(1, 5.0, "died")]
+
+
+def test_a_log_that_stops_on_the_controls_of_a_run_has_no_ending(warehouse_of):
+    recording = Recording()
+    recording.beat()
+    recording.beat(state="paused")
+    recording.beat(state="controls")
+    assert warehouse_of(recording).execute("SELECT outcome FROM fact_run").fetchall() \
+        == [("unresolved, page load ended first",)]
 
 
 def test_a_fight_carries_its_share_of_the_run(warehouse_of):

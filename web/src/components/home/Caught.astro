@@ -11,13 +11,13 @@ import Fighter from "../play/Fighter.astro";
 import Marks from "./Marks.astro";
 
 interface Props {
-  shots: Query;
+  bolts: Query;
   counter: Query;
   kills: Query;
   bossTotal: Query;
   bosses: Query;
 }
-const { shots, counter, kills, bossTotal, bosses } = Astro.props;
+const { bolts, counter, kills, bossTotal, bosses } = Astro.props;
 type Victim = "crow" | "skeleton" | "soldier";
 const anyKills = kills.rows.length > 0;
 ---
@@ -27,18 +27,18 @@ const anyKills = kills.rows.length > 0;
     <article class="card first">
       <div>
         <h3>Enemy bolts counted as the wizard's shots</h3>
-        <p class="big"><BigNumber from={shots} column="shots" /> <span><Num from={shots} column="shots_word" /> by the wizard</span></p>
-        <p>Ice skeletons shoot back, and the first count included their bolts. Now a shot counts only when the hero fires.</p>
-        <Sql query={shots} />
+        <p class="big"><BigNumber from={bolts} column="bolts" /> <span><Num from={bolts} column="bolts_word" /> by the wizard</span></p>
+        <p>Ice skeletons shoot back, and the first count included their bolts. Now a bolt counts only when the wizard fires it.</p>
+        <Sql query={bolts} />
       </div>
       <div class="lanes">
         <div class="lane">
           <Sprite name="wizard_draw" scale={2} />
-          <div><Marks kind="bolt" count={Number(cell(shots, "marks"))} /><p><b>Counted.</b> <Num from={shots} column="mark_text" /></p></div>
+          <div><Marks kind="bolt" count={Number(cell(bolts, "marks"))} /><p><b>Counted.</b> <Num from={bolts} column="mark_text" /></p></div>
         </div>
         <div class="lane out">
           <Sprite name="skel_ice" scale={2} />
-          <div><span class="ice" aria-hidden="true"><i /><i /><i /></span><p><b>Not counted.</b> The bolts of an ice skeleton are enemy fire.</p></div>
+          <p><b>Not counted.</b> The bolts of an ice skeleton are enemy fire.</p>
         </div>
       </div>
     </article>
@@ -86,10 +86,9 @@ const anyKills = kills.rows.length > 0;
   .lanes { display: grid; gap: 22px; align-content: center; }
   .lane { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px 16px; align-items: center; }
   .lane > :global(svg) { justify-self: center; }
-  .lane p { margin-top: 8px; font-size: 16px; }
+  .lane p { font-size: 16px; }
+  .lane div > p { margin-top: 8px; }
   .out b { color: var(--refused); }
-  .ice { display: flex; gap: 12px; }
-  .ice i { width: 12px; height: 12px; background: conic-gradient(from 0deg, var(--ice) 0 0); clip-path: polygon(33.3% 0, 66.6% 0, 66.6% 33.3%, 100% 33.3%, 100% 66.6%, 66.6% 66.6%, 66.6% 100%, 33.3% 100%, 33.3% 66.6%, 0 66.6%, 0 33.3%, 33.3% 33.3%); }
   .kinds { display: grid; gap: 14px; margin-top: 18px; }
   .kinds p { margin-top: 6px; font-size: 16px; }
   .dim { font-size: 16px; }

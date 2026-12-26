@@ -1,10 +1,10 @@
 import * as Plot from "@observablehq/plot";
 import { SvgDocument } from "./svg-document.ts";
 
-/** The two widths every chart is drawn at. Chart.astro shows the one that fits. */
-export const WIDTHS = { wide: 880, narrow: 330 } as const;
+/** The widths every chart is drawn at: a page, a card and a phone. Chart.astro shows the one that fits. */
+export const WIDTHS = { wide: 880, middle: 480, narrow: 330 } as const;
 
-/** Which of the two drawings is asked for. */
+/** Which of the drawings is asked for. */
 export type Size = keyof typeof WIDTHS;
 
 /** The options of `Plot.plot` for one size, so a narrow chart can use fewer ticks. */

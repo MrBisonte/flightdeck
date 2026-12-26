@@ -1,6 +1,7 @@
 """Fixtures more than one test file uses. Plain helpers live in helpers.py."""
 import pytest
 
+from ci_skips import pytest_runtest_makereport  # noqa: F401, pytest finds the hook by its name
 from helpers import SESSION_FILE, Recording, build_warehouse
 
 

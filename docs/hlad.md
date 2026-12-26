@@ -62,7 +62,8 @@ each one uses, so the arrows here carry no notation.
 | 10 | `25_publish.sql` copies 48 relations to Parquet | `COPY` to local disk, push | views, tables | `warehouse/curated/*.parquet` | ZSTD compression |
 | 11 | `30_load_postgres.py` loads every published relation | libpq over TCP 55432, push | Parquet | PostgreSQL | One table per file in `warehouse/curated` |
 | 12 | `40_export.py` prints payloads in two formats | local file read, then stdout | Parquet | stdout, files | The exporter makes no network call |
-| 13 | The site queries the Parquet in the browser | HTTPS GET, then DuckDB WebAssembly in the tab, pull | Parquet | rendered page | The site holds no query the pipeline holds |
+| 13 | The site build queries the Parquet | DuckDB CLI, in the build | Parquet | HTML pages | The site holds no query the pipeline holds |
+| 14 | A reader runs their own SQL | HTTPS GET, then DuckDB WebAssembly in the tab, pull | Parquet | a table in the page | No query reaches a server |
 
 > **Warning.** Step 4 is the subtle one. A session file is not always a page
 > load. The first sink wrote one file per server process, and such a file holds
@@ -466,7 +467,7 @@ current-version table, so a metric view joins `dim_character` and never a
 filter. `reference_history` publishes every version of all three.
 `app_state_history` publishes every version of a run state, in its own file
 because a state carries two flags and a member carries a description.
-`reference_governance` counts all of them per dimension for the Governance page.
+`reference_governance` counts all of them per dimension.
 
 Modes fail the test, so they have no gold dimension. Nothing published names a
 mode, and `ref_modes` serves the contract check.
