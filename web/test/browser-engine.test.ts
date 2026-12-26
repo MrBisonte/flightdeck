@@ -26,6 +26,8 @@ before(async () => {
   const reader: Job["queries"] = [
     { id: "reader/table", sql: "DROP VIEW fact_run; CREATE TABLE fact_run AS SELECT 1 AS x" },
     { id: "reader/after_table", sql: "SELECT count(run_id) AS n FROM fact_run", remake: "fact_run" },
+    { id: "reader/schema", sql: "CREATE SCHEMA mine; CREATE TABLE mine.fact_run AS SELECT 1 AS x" },
+    { id: "reader/after_schema", sql: "SELECT count(run_id) AS n FROM fact_run", remake: "fact_run" },
     { id: "reader/view", sql: "CREATE OR REPLACE VIEW fact_run AS SELECT 1 AS x" },
     { id: "reader/after_view", sql: "SELECT count(run_id) AS n FROM fact_run", remake: "fact_run" },
   ];
@@ -64,7 +66,7 @@ test("every query of every page gives the same rows in the browser engine", () =
 
 test("a reader who replaced a published table gets it back in the next query", () => {
   const { runs } = cli.find((q) => q.id === "home/run_total")!.rows[0]!;
-  for (const id of ["reader/after_table", "reader/after_view"]) assert.deepEqual(wasm.find((q) => q.id === id), { id, rows: [{ n: runs }] });
+  for (const id of ["reader/after_table", "reader/after_schema", "reader/after_view"]) assert.deepEqual(wasm.find((q) => q.id === id), { id, rows: [{ n: runs }] });
 });
 
 test("the engine needs only the extension file this site serves", () => {
