@@ -301,13 +301,17 @@ inferred AS (
 ),
 placed AS (
     SELECT k.* EXCLUDE (in_run, is_run_state, clock_moved),
-           coalesce(k.in_run, CASE WHEN i.clock_runs THEN true END) AS in_run,
+           -- The pause menu opens the controls screen and gets it back, and so does the
+           -- title screen. So the state before it says whether it is in a run.
+           CASE WHEN k.state IS DISTINCT FROM 'controls'
+                THEN coalesce(k.in_run, CASE WHEN i.clock_runs THEN true END) END AS in_run,
            coalesce(k.is_run_state, i.clock_runs, false)            AS is_run_state
     FROM known k
     LEFT JOIN inferred i ON k.in_run IS NULL AND i.state IS NOT DISTINCT FROM k.state
 ),
 -- An unknown state with a still clock is a screen. It belongs to a run when the
--- state before it did, so a new overlay does not cut one run into two.
+-- state before it did, and so does the controls screen. An overlay does not cut one
+-- run into two.
 settled AS (
     SELECT * REPLACE (coalesce(in_run, last_value(in_run IGNORE NULLS) OVER (
                           PARTITION BY session_id, page_load_seq ORDER BY srv, record_id
@@ -511,7 +515,6 @@ SELECT r.run_id,
            WHEN 'menu'       THEN 'left to menu'
            WHEN 'charselect' THEN 'left to menu'
            WHEN 'mapselect'  THEN 'left to menu'
-           WHEN 'controls'   THEN 'left to menu'
            ELSE 'unresolved, page load ended first'
        END                                                     AS outcome
 FROM run_pulse r
