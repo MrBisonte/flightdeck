@@ -172,11 +172,16 @@ SELECT c.cause,
        count(*) FILTER (gap_s BETWEEN 30 AND 70) AS about_a_minute,
        count(*) FILTER (gap_s > 70 AND gap_s <= 600) AS up_to_ten_minutes,
        count(*) FILTER (gap_s > 600 AND gap_s <= 3600) AS up_to_an_hour,
-       count(*) FILTER (gap_s > 3600) AS over_an_hour
+       count(*) FILTER (gap_s > 3600) AS over_an_hour,
+       'longest ' || CASE WHEN max(gap_s) >= 3600 THEN printf('%.1f h', max(gap_s) / 3600)
+                          WHEN max(gap_s) >= 60 THEN printf('%.1f min', max(gap_s) / 60)
+                          ELSE printf('%.1f s', max(gap_s))
+                     END AS longest_text
 FROM causes c
 LEFT JOIN explained e USING (cause_seq)
 GROUP BY c.cause_seq, c.cause
-ORDER BY c.cause_seq
+-- The open question comes first.
+ORDER BY c.cause = 'No explanation' DESC, silences DESC, c.cause_seq
 
 -- name: silence_total
 -- Unexplained: the tab was not hidden, and no page said goodbye before the silence.

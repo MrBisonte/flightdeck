@@ -29,48 +29,31 @@ export const drawClocks = (lanes: Query): Draw => (size) => {
   };
 };
 
-/** The length columns of the query `silences`, shortest first. */
-const LENGTHS = [
-  { column: "under_half_a_minute", wide: "under 30 s", narrow: "<30 s" },
-  { column: "about_a_minute", wide: "30 to 70 s", narrow: "30-70 s" },
-  { column: "up_to_ten_minutes", wide: "up to 10 min", narrow: "<10 min" },
-  { column: "up_to_an_hour", wide: "up to 1 hour", narrow: "<1 h" },
-  { column: "over_an_hour", wide: "over 1 hour", narrow: ">1 h" },
-] as const;
-
-/** A grid of causes and lengths. The area of a circle is the number of silences. */
+/** One bar per cause, in the order of the query. The count and the longest silence stand after the bar. */
 export const drawSilences = (silences: Query, unexplained: string): Draw => (size) => {
-  const cells = silences.rows.flatMap((row) => LENGTHS.map((l) => ({ cause: row.cause, length: l[size], count: Number(row[l.column]) })));
   const causes = silences.rows.map((r) => String(r.cause));
   const wide = size === "wide";
-  const most = Math.max(1, ...cells.map((c) => c.count));
-  const largest = wide ? 28 : 18;
-  /** Where the number of a circle goes: to the right on the wide drawing, under it on the narrow one. */
-  const beside = (count: number) => largest * Math.sqrt(count / most) + (wide ? 8 : 12);
-  const shown = cells.filter((c) => c.count > 0);
-  const empty = silences.rows.filter((r) => r.silences === 0).map((r) => String(r.cause));
+  const most = Math.max(1, ...silences.rows.map((r) => Number(r.silences)));
+  /** On a card or a phone the name of the cause stands over its bar. */
+  const under = wide ? 0 : 11;
   return {
-    height: wide ? 320 : 470,
-    marginLeft: wide ? 300 : 8,
-    marginRight: 8,
-    marginTop: 34,
-    marginBottom: 8,
-    x: { axis: "top", label: null, tickSize: 0, domain: LENGTHS.map((l) => l[size]) },
-    y: { axis: wide ? "left" : null, label: null, tickSize: 0, domain: causes },
-    r: { type: "sqrt", domain: [0, most], range: [0, largest] },
+    height: causes.length * (wide ? 40 : 58),
+    marginLeft: wide ? 300 : 0,
+    marginRight: 190,
+    marginTop: 0,
+    marginBottom: 0,
+    x: { axis: null, domain: [0, most] },
+    y: { axis: wide ? "left" : null, label: null, tickSize: 0, domain: causes, padding: 0 },
     marks: [
-      Plot.ruleY(causes, { y: (d) => d, stroke: "var(--rule)", dy: wide ? 0 : 6 }),
-      Plot.dot(shown, {
-        x: "length", y: "cause", r: "count", dy: wide ? 0 : 6,
-        fill: (c) => (c.cause === unexplained ? "var(--gold)" : "var(--crow)"),
+      Plot.barX(silences.rows, {
+        x: "silences", y: "cause", insetTop: wide ? 10 : 28, insetBottom: 10,
+        fill: { value: (r) => (r.cause === unexplained ? "var(--gold)" : "var(--crow)"), scale: null },
       }),
-      ...shown.map((cell) => Plot.text([cell], {
-        x: "length", y: "cause", text: (c) => String(c.count), fill: BONE, fontWeight: 700,
-        textAnchor: wide ? "start" : "middle", dx: wide ? beside(cell.count) : 0, dy: wide ? 0 : 6 + beside(cell.count),
-        stroke: "var(--title)", strokeWidth: 5,
-      })),
-      Plot.text(empty, { y: (d) => d, text: () => "none", frameAnchor: "left", dx: wide ? 8 : 0, dy: wide ? 0 : 6, fill: BONE, stroke: "var(--title)", strokeWidth: 5 }),
-      ...(wide ? [] : [Plot.text(causes, { y: (d) => d, text: (d) => d, frameAnchor: "left", dy: -34, fill: BONE })]),
+      Plot.text(silences.rows, {
+        x: "silences", y: "cause", text: (r) => [r.silences, r.longest_text].filter((part) => part !== null).join(", "),
+        textAnchor: "start", dx: 8, dy: under - 2, fill: BONE, fontWeight: 700,
+      }),
+      ...(wide ? [] : [Plot.text(causes, { y: (d) => d, text: (d) => d, frameAnchor: "left", dy: -14, fill: BONE })]),
     ],
   };
 };

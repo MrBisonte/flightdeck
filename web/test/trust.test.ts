@@ -41,8 +41,8 @@ after(() => rm(curated, { recursive: true, force: true }));
 
 test("a silence has one cause, and an unknown tab state alone explains nothing", async () => {
   const { rows } = await run("silences");
-  assert.deepEqual(rows.map((r) => r.silences), [1, 1, 2, 3], "a page that opens after a page that said no goodbye explains nothing");
-  assert.deepEqual(rows[3], { cause: "No explanation", silences: 3, under_half_a_minute: 0, about_a_minute: 1, up_to_ten_minutes: 1, up_to_an_hour: 0, over_an_hour: 1 });
+  assert.deepEqual(rows.map((r) => r.silences), [3, 2, 1, 1], "a page that opens after a page that said no goodbye explains nothing");
+  assert.deepEqual(rows[0], { cause: "No explanation", silences: 3, under_half_a_minute: 0, about_a_minute: 1, up_to_ten_minutes: 1, up_to_an_hour: 0, over_an_hour: 1, longest_text: "longest 2.0 h" });
   for (const r of rows) {
     const cells = ["under_half_a_minute", "about_a_minute", "up_to_ten_minutes", "up_to_an_hour", "over_an_hour"].map((c) => Number(r[c]));
     assert.equal(cells.reduce((a, b) => a + b), r.silences, String(r.cause));
@@ -59,7 +59,7 @@ test("the chart and the pipeline count the same silences", async () => {
   const { silences } = await loadQueries("trust");
   const facts = await runQuery("trust/facts", "SELECT gaps, unexplained_gaps FROM home_facts", PLACES.curated, duckdbCli);
   assert.equal(silences!.rows.reduce((sum, r) => sum + Number(r.silences), 0), facts.rows[0]!.gaps);
-  assert.equal(silences!.rows.at(-1)!.silences, facts.rows[0]!.unexplained_gaps);
+  assert.equal(silences!.rows[0]!.silences, facts.rows[0]!.unexplained_gaps);
 });
 
 test("a refusal reason that the page does not know still gets a sentence", async () => {
