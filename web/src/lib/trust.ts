@@ -35,7 +35,7 @@ export const drawSilences = (silences: Query, unexplained: string): Draw => (siz
   const wide = size === "wide";
   const most = Math.max(1, ...silences.rows.map((r) => Number(r.silences)));
   /** On a card or a phone the name of the cause stands over its bar. */
-  const under = wide ? 0 : 11;
+  const under = wide ? 0 : 9;
   return {
     height: causes.length * (wide ? 40 : 58),
     marginLeft: wide ? 300 : 0,
@@ -50,8 +50,8 @@ export const drawSilences = (silences: Query, unexplained: string): Draw => (siz
         fill: { value: (r) => (r.cause === unexplained ? "var(--gold)" : "var(--crow)"), scale: null },
       }),
       Plot.text(silences.rows, {
-        x: "silences", y: "cause", text: (r) => [r.silences, r.longest_text].filter((part) => part !== null).join(", "),
-        textAnchor: "start", dx: 8, dy: under - 2, fill: BONE, fontWeight: 700,
+        x: "silences", y: "cause", text: (r) => (r.longest === null ? String(r.silences) : `${r.silences}, longest ${r.longest}`),
+        textAnchor: "start", dx: 8, dy: under, fill: BONE, fontWeight: 700,
       }),
       ...(wide ? [] : [Plot.text(causes, { y: (d) => d, text: (d) => d, frameAnchor: "left", dy: -14, fill: BONE })]),
     ],

@@ -173,10 +173,10 @@ SELECT c.cause,
        count(*) FILTER (gap_s > 70 AND gap_s <= 600) AS up_to_ten_minutes,
        count(*) FILTER (gap_s > 600 AND gap_s <= 3600) AS up_to_an_hour,
        count(*) FILTER (gap_s > 3600) AS over_an_hour,
-       'longest ' || CASE WHEN max(gap_s) >= 3600 THEN printf('%.1f h', max(gap_s) / 3600)
-                          WHEN max(gap_s) >= 60 THEN printf('%.1f min', max(gap_s) / 60)
-                          ELSE printf('%.1f s', max(gap_s))
-                     END AS longest_text
+       CASE WHEN max(gap_s) >= 3600 THEN printf('%.1f h', max(gap_s) / 3600)
+            WHEN max(gap_s) >= 60 THEN printf('%.1f min', max(gap_s) / 60)
+            ELSE printf('%.1f s', max(gap_s))
+       END AS longest
 FROM causes c
 LEFT JOIN explained e USING (cause_seq)
 GROUP BY c.cause_seq, c.cause
@@ -198,14 +198,24 @@ FROM home_facts
 -- name: losses
 -- The game numbers its events 1, 2, 3 on each page. A number that never arrives is a loss.
 SELECT coalesce(events_received, 0)::BIGINT AS received,
-       CASE coalesce(events_lost_by_id_gap, 0)
-         WHEN 0 THEN 'No number is missing.'
-         WHEN 1 THEN 'One number is missing.'
-         ELSE events_lost_by_id_gap::BIGINT || ' numbers are missing.'
-       END AS lost
+       coalesce(events_lost_by_id_gap, 0)::BIGINT AS lost_events,
+       CASE events_lost_by_id_gap WHEN 1 THEN 'event is missing' ELSE 'events are missing' END AS lost_word
 FROM loss_accounting
 
+-- name: busiest
+-- One record can hold a limited number of events. The recorder drops what is over it.
+SELECT peak_events_in_one_beat AS events,
+       CASE peak_events_in_one_beat WHEN 1 THEN 'event' ELSE 'events' END AS events_word,
+       cap_events_per_beat AS most,
+       peak_pct_of_cap AS of_limit_pct
+FROM loss_accounting
+WHERE peak_events_in_one_beat IS NOT NULL
+
 -- name: counter
-SELECT count(*) AS runs,
+SELECT format('{:,} on the screen {} {:,} in the events',
+              coalesce(sum(counter_kills), 0)::BIGINT,
+              CASE WHEN count(*) = count(*) FILTER (agrees) THEN '=' ELSE '≠' END,
+              coalesce(sum(event_kills), 0)::BIGINT) AS sum,
+       count(*) AS runs,
        count(*) FILTER (agrees) AS equal_runs
 FROM kill_reconciliation

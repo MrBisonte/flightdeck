@@ -63,7 +63,7 @@ details > :not(summary) { margin: 14px; }
   overflow-x: auto; margin-top: 14px;
   background:
     linear-gradient(90deg, transparent, var(--ground) 50%) 100% 0 / 72px 100% no-repeat local,
-    linear-gradient(90deg, transparent, rgb(236 227 203 / .42)) 100% 0 / 34px 100% no-repeat scroll;
+    linear-gradient(90deg, transparent, rgb(236 227 203 / .32)) 100% 0 / 34px 100% no-repeat scroll;
 }
 .table { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; }
 .table caption { text-align: left; color: var(--bone-dim); padding-bottom: 6px; }
@@ -83,6 +83,6 @@ details > :not(summary) { margin: 14px; }
 }
 @media (max-width: 760px) {
   .screen { padding: 18px 14px; }
-  .table :is(th, td) { padding-right: 14px; }
+  .table :is(th, td) { padding-right: 12px; }
   .table :is(th, td):first-child { max-width: 150px; }
 }
