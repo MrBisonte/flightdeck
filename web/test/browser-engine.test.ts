@@ -22,11 +22,18 @@ before(async () => {
   const queries = pages.flatMap((p) => [...parseQueries(p, readFileSync(join(PLACES.queries, `${p}.sql`), "utf8"))].map(([name, sql]) => ({ id: `${p}/${name}`, sql })));
   // count(COLUMNS(*)) reads every column, so it reads all of every file.
   queries.push(...names.map((n) => ({ id: `file/${n}`, sql: `SELECT count(COLUMNS(*)) FROM "${n}"` })));
+  // Last, because a reader's own SQL can replace a published view. Each step follows the one before.
+  const reader: Job["queries"] = [
+    { id: "reader/table", sql: "DROP VIEW fact_run; CREATE TABLE fact_run AS SELECT 1 AS x" },
+    { id: "reader/after_table", sql: "SELECT count(run_id) AS n FROM fact_run", remake: "fact_run" },
+    { id: "reader/view", sql: "CREATE OR REPLACE VIEW fact_run AS SELECT 1 AS x" },
+    { id: "reader/after_view", sql: "SELECT count(run_id) AS n FROM fact_run", remake: "fact_run" },
+  ];
   cli = await Promise.all(queries.map(({ id, sql }) => runQuery(id, sql, PLACES.curated, duckdbCli)));
 
   // The engine finds our copy of its Parquet reader here, so it downloads none.
   cpSync("public/duckdb-extensions", cache, { recursive: true });
-  const job: Job = { curated: PLACES.curated, relations: names, queries };
+  const job: Job = { curated: PLACES.curated, relations: names, queries: [...queries, ...reader] };
   const child = spawnSync(process.execPath, ["test/wasm-child.ts"], {
     input: JSON.stringify(job), encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, HOME: home, USERPROFILE: home },
   });
@@ -54,6 +61,11 @@ function compare(prefix: (id: string) => boolean): void {
 test("the browser engine reads every published Parquet file", () => compare((id) => id.startsWith("file/")));
 
 test("every query of every page gives the same rows in the browser engine", () => compare((id) => !id.startsWith("file/")));
+
+test("a reader who replaced a published table gets it back in the next query", () => {
+  const { runs } = cli.find((q) => q.id === "home/run_total")!.rows[0]!;
+  for (const id of ["reader/after_table", "reader/after_view"]) assert.deepEqual(wasm.find((q) => q.id === id), { id, rows: [{ n: runs }] });
+});
 
 test("the engine needs only the extension file this site serves", () => {
   assert.deepEqual(files(cache), files("public/duckdb-extensions"));

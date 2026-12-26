@@ -3,7 +3,7 @@ import workerFile from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url
 import wasmFile from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import { plain, type Value } from "../lib/format.ts";
 import { url } from "../lib/site.ts";
-import { ENGINE } from "../lib/wasm.ts";
+import { ENGINE, publishView } from "../lib/wasm.ts";
 
 /** What a query gave: the column names, and the rows in column order. */
 export interface Result {
@@ -57,7 +57,7 @@ async function load({ db, connection, published, loaded }: Engine, sql: string):
       await db.registerFileBuffer(file, new Uint8Array(await (await download(`data/${file}`)).arrayBuffer()));
       loaded.add(name);
     }
-    await connection.query(`CREATE OR REPLACE VIEW "${name}" AS FROM read_parquet('${file}')`);
+    await publishView((statement) => connection.query(statement), name);
   }
 }
 
