@@ -146,7 +146,9 @@ LIMIT 10
 
 -- name: silences
 -- A silence is more than 3 seconds between two records of one log file.
--- vis is the state of the tab. A record that opens a page has no vis.
+-- vis is the state of the tab. A record that opens or closes a page has no vis.
+-- A page that says goodbye closed. One that did not can have hung, so a new page
+-- after it explains nothing.
 WITH causes (cause_seq, cause) AS (
   VALUES (1, 'Between two page loads'),
          (2, 'Tab hidden, about one record a minute'),
@@ -156,7 +158,8 @@ WITH causes (cause_seq, cause) AS (
 explained AS (
   SELECT g.gap_s,
          CASE
-           WHEN EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = g.session_id AND s.hello_srv = g.srv) THEN 1
+           WHEN EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = g.session_id AND s.bye_srv = g.prev_srv)
+            AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = g.session_id AND s.hello_srv = g.srv) THEN 1
            WHEN g.prev_vis = 'hidden' AND g.vis = 'hidden' AND g.gap_s BETWEEN 30 AND 70 THEN 2
            WHEN g.prev_vis = 'hidden' OR g.vis = 'hidden' THEN 3
            ELSE 4
@@ -176,7 +179,7 @@ GROUP BY c.cause_seq, c.cause
 ORDER BY c.cause_seq
 
 -- name: silence_total
--- Unexplained: the tab was not hidden, and the silence is not between two page loads.
+-- Unexplained: the tab was not hidden, and no page said goodbye before the silence.
 SELECT gaps AS silences,
        CASE gaps WHEN 1 THEN 'silence is' ELSE 'silences are' END || ' longer than three seconds.' AS sentence,
        CASE

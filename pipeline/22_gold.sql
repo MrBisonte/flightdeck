@@ -395,7 +395,8 @@ CREATE OR REPLACE MACRO ms_outside(ts, first_srv, last_srv) AS
 CREATE OR REPLACE VIEW run_events AS
 WITH runs AS (
     SELECT run_id, session_id, page_load_seq,
-           arg_min(character_key, srv) AS character_key,
+           -- The same name as in fact_run, so a join of the two finds a run without one.
+           coalesce(arg_min(character_key, srv), 'not recorded') AS character_key,
            min(srv) AS s0, max(srv) AS s1
     FROM run_pulse
     GROUP BY run_id, session_id, page_load_seq
@@ -705,7 +706,8 @@ LEFT JOIN fought f USING (run_id, stage_seq);
 --------------------------------------------------------------------------------
 CREATE OR REPLACE VIEW game_summary AS
 SELECT count(*)                              AS runs,
-       count(DISTINCT character_key)         AS characters_played,
+       count(DISTINCT character_key) FILTER (WHERE character_key <> 'not recorded')
+                                             AS characters_played,
        (SELECT count(DISTINCT map) FROM run_pulse) AS maps_played,
        round(sum(duration_s), 1)             AS total_wall_s,
        round(sum(sim_active_s), 1)           AS total_sim_s,
@@ -950,11 +952,10 @@ CREATE OR REPLACE VIEW kill_streaks AS SELECT * FROM kill_groups(1000);
 
 -- Both kinds of group in one stream, for the two totals below.
 CREATE OR REPLACE VIEW kill_groups_by_kind AS
-SELECT 'burst' AS group_kind, run_id, coalesce(character_key, 'not recorded') AS character_key,
-       kills, span_ms, started_ts
+SELECT 'burst' AS group_kind, run_id, character_key, kills, span_ms, started_ts
 FROM kill_bursts
 UNION ALL
-SELECT 'streak', run_id, coalesce(character_key, 'not recorded'), kills, span_ms, started_ts
+SELECT 'streak', run_id, character_key, kills, span_ms, started_ts
 FROM kill_streaks;
 
 -- One row per kind of group and hero, plus `every hero`. multi means two kills or
@@ -1105,7 +1106,7 @@ SELECT s.character_key,
             THEN round(100.0 * coalesce(a.misses, 0) / nullif(a.shots, 0), 1)
        END                                                 AS misses_per_100_shots
 FROM sim s
-LEFT JOIN agg a ON a.character_key IS NOT DISTINCT FROM s.character_key
+LEFT JOIN agg a USING (character_key)
 ORDER BY s.character_key;
 
 --------------------------------------------------------------------------------
@@ -1210,8 +1211,7 @@ GROUP BY session_id, page_load_seq, drained_srv, event_id;
 -- knight's own spins are not counted while the two fight.
 CREATE OR REPLACE VIEW hero_actions AS
 WITH performed AS (
-    SELECT r.run_id, r.message,
-           coalesce(r.character_key, 'not recorded') AS character_key,
+    SELECT r.run_id, r.message, r.character_key,
            CASE WHEN r.message = 'WEAPON_FIRED' THEN coalesce(w.weapon, 'not recorded') END AS weapon
     FROM run_events r
     LEFT JOIN fired_weapons w
@@ -1247,9 +1247,8 @@ counted AS (
     FROM named GROUP BY character_key, action_key, in_catalog
 ),
 played AS (
-    SELECT coalesce(character_key, 'not recorded') AS character_key,
-           count(*) AS runs, sum(sim_active_s) AS sim_active_s
-    FROM fact_run GROUP BY 1
+    SELECT character_key, count(*) AS runs, sum(sim_active_s) AS sim_active_s
+    FROM fact_run GROUP BY character_key
 ),
 listed AS (
     SELECT coalesce(d.character_key, c.character_key) AS character_key,
@@ -1461,8 +1460,7 @@ fights AS (
     FROM fact_boss_encounter GROUP BY run_id
 ),
 runs AS (
-    SELECT b.build, b.build_seq, coalesce(r.character_key, 'not recorded') AS character_key,
-           r.outcome, r.sim_active_s, r.kill_events, h.hits_taken,
+    SELECT b.build, b.build_seq, r.character_key, r.outcome, r.sim_active_s, r.kill_events, h.hits_taken,
            f.boss_encounters, f.boss_defeated, f.boss_died, f.boss_unresolved
     FROM fact_run r
     JOIN page_load_build b USING (session_id, page_load_seq)
@@ -1567,7 +1565,8 @@ SELECT CAST(c.landed_records AS INTEGER)      AS landed_records,
        m.alarms,
        m.gaps,
        (SELECT CAST(count(*) AS INTEGER) FROM gap_causes
-         WHERE explanation = 'VISIBLE THROUGHOUT, not explained by throttling')
+         WHERE explanation IN ('page stopped without a goodbye',
+                               'VISIBLE THROUGHOUT, not explained by throttling'))
                                                             AS unexplained_gaps,
        CAST(coalesce(l.events_received, 0) AS BIGINT)       AS events_received,
        -- BIGINT, because the page sends the ids and two of them can be far apart.

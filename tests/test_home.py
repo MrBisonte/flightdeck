@@ -37,7 +37,8 @@ def test_a_silent_page_with_a_visible_tab_is_an_unexplained_gap(warehouse_of):
 def test_a_gap_between_two_page_loads_is_not_unexplained(warehouse_of):
     """One log file can hold several page loads. The time between two of them is not a silence of either."""
     first = Recording()
-    first.beat()["vis"] = "hidden"
+    first.beat()
+    first.bye()
     second = Recording(cid="synthetic-0002", srv=first.srv + 472_000)
     # Two pages can say hello in the same millisecond. It is still one gap.
     third = Recording(cid="synthetic-0003", srv=second.srv)
@@ -47,11 +48,36 @@ def test_a_gap_between_two_page_loads_is_not_unexplained(warehouse_of):
         == [("between two page loads", 1, 472.0)]
 
 
+def test_a_page_that_stops_without_a_goodbye_is_an_unexplained_gap(warehouse_of):
+    """A page that hangs until the player reloads it leaves the same gap as a page that closed, less the bye."""
+    first = Recording()
+    first.beat()
+    second = Recording(cid="synthetic-0002", srv=first.srv + 472_000)
+    con = warehouse_of(first, second)
+    assert con.execute("SELECT gaps, unexplained_gaps FROM home_facts").fetchall() == [(1, 1)]
+    assert con.execute("SELECT explanation FROM gap_explained").fetchall() \
+        == [("page stopped without a goodbye",)]
+
+
+def test_a_hidden_tab_explains_a_page_that_stops_without_a_goodbye(warehouse_of):
+    first = Recording()
+    first.beat()["vis"] = "hidden"
+    second = Recording(cid="synthetic-0002", srv=first.srv + 472_000)
+    con = warehouse_of(first, second)
+    assert con.execute("SELECT explanation, gaps FROM gap_explained").fetchall() \
+        == [("tab hidden, another length", 1)]
+    assert con.execute("SELECT unexplained_gaps FROM home_facts").fetchall() == [(0,)]
+
+
 def test_a_run_without_a_hero_name_is_not_lost(warehouse_of):
     recording = Recording()
     recording.beat(char=None)
-    recording.beat("CROW_KILLED", char=None, kills=1)
+    recording.beat("CROW_KILLED", "WEAPON_FIRED", "PLAYER_HIT", "PICKUP_TAKEN", char=None, kills=1)
     recording.beat(char=None, state="gameover")
     con = warehouse_of(recording)
     assert con.execute("SELECT character_key, runs, best_kills FROM character_usage WHERE runs > 0"
                        ).fetchall() == [("not recorded", 1, 1)]
+    assert con.execute("SELECT character_key, shots, hits_taken, pickups FROM character_combat").fetchall() \
+        == [("not recorded", 1, 1, 1)]
+    assert con.execute("SELECT DISTINCT character_key FROM run_kill_events").fetchall() == [("not recorded",)]
+    assert con.execute("SELECT runs, characters_played FROM game_summary").fetchall() == [(1, 0)]

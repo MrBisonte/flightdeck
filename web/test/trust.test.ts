@@ -15,17 +15,19 @@ const publish = (name: string, select: string) =>
 
 before(async () => {
   await publish("sessions", `SELECT * FROM (VALUES
-    ('a', 1, 1000::BIGINT, 990::BIGINT, 'local'), ('a', 2, 900000, 899990, 'local'), ('b', 1, 5000, 4000, 'elsewhere')
-  ) t (session_id, page_load_seq, hello_srv, hello_wall, origin_kind)`);
+    ('a', 1, 1000::BIGINT, 990::BIGINT, 400000::BIGINT, 'local'), ('a', 2, 900000, 899990, NULL, 'local'),
+    ('a', 3, 999000, 998990, NULL, 'local'), ('b', 1, 5000, 4000, NULL, 'elsewhere')
+  ) t (session_id, page_load_seq, hello_srv, hello_wall, bye_srv, origin_kind)`);
   await publish("srv_gaps", `SELECT * FROM (VALUES
-    ('a', 60000::BIGINT, 60.0::DOUBLE, 'hidden', 'hidden'),
-    ('a', 70000, 5.0, 'hidden', 'hidden'),
-    ('a', 80000, 60.0, 'hidden', 'visible'),
-    ('a', 900000, 500.0, 'visible', NULL),
-    ('b', 900000, 500.0, 'visible', NULL),
-    ('b', 990000, 7200.0, NULL, NULL)
-  ) t (session_id, srv, gap_s, prev_vis, vis)`);
-  await publish("home_facts", "SELECT 6 AS gaps, 2 AS unexplained_gaps");
+    ('a', 0::BIGINT, 60000::BIGINT, 60.0::DOUBLE, 'hidden', 'hidden'),
+    ('a', 65000, 70000, 5.0, 'hidden', 'hidden'),
+    ('a', 20000, 80000, 60.0, 'hidden', 'visible'),
+    ('a', 400000, 900000, 500.0, NULL, NULL),
+    ('a', 949000, 999000, 50.0, 'visible', NULL),
+    ('b', 400000, 900000, 500.0, 'visible', NULL),
+    ('b', 1000, 990000, 7200.0, NULL, NULL)
+  ) t (session_id, prev_srv, srv, gap_s, prev_vis, vis)`);
+  await publish("home_facts", "SELECT 7 AS gaps, 3 AS unexplained_gaps");
   await publish("refused_by_reason", `SELECT * FROM (VALUES
     ('srv_missing', 'landed', 2, 0.2), ('a_rule_of_tomorrow', 'landed', 1, 0.1)
   ) t (reason, relation, records, landed_pct)`);
@@ -39,8 +41,8 @@ after(() => rm(curated, { recursive: true, force: true }));
 
 test("a silence has one cause, and an unknown tab state alone explains nothing", async () => {
   const { rows } = await run("silences");
-  assert.deepEqual(rows.map((r) => r.silences), [1, 1, 2, 2]);
-  assert.deepEqual(rows[3], { cause: "No explanation", silences: 2, under_half_a_minute: 0, about_a_minute: 0, up_to_ten_minutes: 1, up_to_an_hour: 0, over_an_hour: 1 });
+  assert.deepEqual(rows.map((r) => r.silences), [1, 1, 2, 3], "a page that opens after a page that said no goodbye explains nothing");
+  assert.deepEqual(rows[3], { cause: "No explanation", silences: 3, under_half_a_minute: 0, about_a_minute: 1, up_to_ten_minutes: 1, up_to_an_hour: 0, over_an_hour: 1 });
   for (const r of rows) {
     const cells = ["under_half_a_minute", "about_a_minute", "up_to_ten_minutes", "up_to_an_hour", "over_an_hour"].map((c) => Number(r[c]));
     assert.equal(cells.reduce((a, b) => a + b), r.silences, String(r.cause));
@@ -49,8 +51,8 @@ test("a silence has one cause, and an unknown tab state alone explains nothing",
 
 test("the sentence says how many silences stay open", async () => {
   const [total] = (await run("silence_total")).rows;
-  assert.equal(total!.silences, 6);
-  assert.match(String(total!.open_question), /^2 have no explanation/);
+  assert.equal(total!.silences, 7);
+  assert.match(String(total!.open_question), /^3 have no explanation/);
 });
 
 test("the chart and the pipeline count the same silences", async () => {
