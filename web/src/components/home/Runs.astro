@@ -47,7 +47,7 @@ const anyRuns = Number(cell(total, "runs")) > 0;
   </table>}
   {anyRuns && <p class="total"><b>All runs together:</b> <Num from={total} column="kills" /> <Num from={total} column="kills_word" />, <Num from={total} column="deaths" /> <Num from={total} column="deaths_word" />, <Num from={total} column="minutes" /> <Num from={total} column="minutes_word" /> with the game clock running.</p>}
   <Sql query={runs} />
-  <p class="onward"><a href={url("/play")}>Replay a run on the Play page</a> <a href={url("/tuning")}>See how the game balances on the Tuning page</a></p>
+  <p class="onward"><a href={url("/play#replay")}>Replay a run on the Play page</a> <a href={url("/tuning#heroes")}>See how the game balances on the Tuning page</a></p>
 </Band>
 <style>
   .crow { background: var(--crow); }

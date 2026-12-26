@@ -32,7 +32,7 @@ const { heroes, total } = Astro.props;
       <p><b>This link records your play, and this site publishes it for everybody.</b> The game shows a notice first. The notice has the code that removes your recording.</p>
     </div>
   </div>
-  <p class="onward"><a href={url("/play")}>See what each hero did on the Play page</a></p>
+  <p class="onward"><a href={url("/play#heroes")}>See what each hero did on the Play page</a></p>
 </Band>
 <style>
   .heroes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 22px; }

@@ -6,7 +6,8 @@ SELECT landed_records, clean_records, quarantined_records
 FROM contract_reconciliation
 
 -- name: shots
-SELECT shots
+-- max, because it gives a row when nobody played the wizard.
+SELECT coalesce(max(shots), 0) AS shots
 FROM character_combat
 WHERE character_key = 'wizard'
 
