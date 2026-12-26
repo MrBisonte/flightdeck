@@ -1,0 +1,65 @@
+---
+/** The opening picture: records arrive, the contract splits them, and the two parts add up again. */
+import type { Query } from "../../lib/queries.ts";
+import BigNumber from "../BigNumber.astro";
+import Num from "../Num.astro";
+import Sprite from "../Sprite.astro";
+
+interface Props {
+  records: Query;
+}
+const { records } = Astro.props;
+---
+<div class="split">
+  <div class="arrive"><p><BigNumber from={records} column="arrived" tone="spent" /></p><p>arrive</p></div>
+  <i class="pipe" aria-hidden="true"></i>
+  <div class="gate"><Sprite name="guard" scale={2} /><p>Contract</p></div>
+  <i class="fork" aria-hidden="true"></i>
+  <div class="accepted"><p><BigNumber from={records} column="accepted" /></p><p>accepted</p></div>
+  <div class="refused"><p class="count"><Num from={records} column="refused" /></p><p>refused, <a href="#refused">each with a reason</a></p></div>
+</div>
+<div class="sum">
+  <p class="line">
+    <Num from={records} column="accepted" /> <span>accepted</span>{" + "}<Num from={records} column="refused" /> <span>refused</span>{" = "}<Num from={records} column="arrived" /> <span>arrived</span>
+  </p>
+  <p><Num from={records} column="verdict" /></p>
+</div>
+<style>
+  .split { display: grid; grid-template-columns: auto minmax(24px, 1fr) auto minmax(36px, 1fr) minmax(0, auto); grid-template-rows: 1fr 1fr; align-items: center; margin-top: 34px; }
+  .arrive, .pipe, .gate, .fork { grid-row: 1 / 3; }
+  .arrive, .accepted { font: 700 20px/1.3 var(--term); }
+  .gate { display: grid; justify-items: center; gap: 6px; padding: 16px 18px 12px; border: 2px solid var(--line); background: var(--panel); font: 700 18px/1.2 var(--term); }
+  .pipe { height: 6px; background: var(--bone-dim); }
+  .fork { align-self: stretch; position: relative; }
+  /* Two paths from the gate: a wide one up, a narrow one down. */
+  .fork::before, .fork::after { content: ""; position: absolute; left: 0; right: 0; }
+  .fork::before {
+    top: 25%; bottom: calc(50% - 3px);
+    background:
+      linear-gradient(var(--phosphor-low) 0 0) 100% 0 / 50% 6px no-repeat,
+      linear-gradient(var(--phosphor-low) 0 0) 50% 0 / 6px 100% no-repeat,
+      linear-gradient(var(--phosphor-low) 0 0) 0 100% / 50% 6px no-repeat;
+  }
+  .fork::after {
+    top: calc(50% + 3px); bottom: 25%;
+    background:
+      linear-gradient(var(--refused) 0 0) 100% 100% / 50% 2px no-repeat,
+      linear-gradient(var(--refused) 0 0) 50% 0 / 2px 100% no-repeat;
+  }
+  .accepted { padding: 6px 0 12px 16px; }
+  .refused { margin-left: 16px; align-self: center; }
+  .count { font: 700 30px/1.1 var(--term); color: var(--refused); }
+  .sum { margin-top: 26px; padding: 16px 0 0; border-top: 2px solid var(--line); display: flex; flex-wrap: wrap; gap: 4px 28px; align-items: baseline; }
+  .line { font: 700 clamp(18px, 2.4vw, 26px)/1.4 var(--term); }
+  .line span { font: 400 17px/1.4 var(--read); color: var(--bone-dim); }
+  @media (max-width: 760px) {
+    .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; justify-items: center; text-align: center; }
+    .split > * { grid-row: auto; }
+    .pipe { width: 6px; height: 26px; }
+    .gate { grid-template-columns: auto auto; align-items: center; gap: 14px; }
+    .fork { width: 6px; height: 26px; background: var(--phosphor-low); align-self: auto; }
+    .fork::before, .fork::after { content: none; }
+    .accepted { padding: 10px 0 18px; }
+    .refused { margin: 0; width: 100%; }
+  }
+</style>
