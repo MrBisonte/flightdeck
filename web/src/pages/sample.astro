@@ -66,6 +66,9 @@ const drawKills: Draw = (size) => ({
       title="Kills in each run, oldest run first"
       alt="Bars of the kills in each run, split into crows and skeletons."
       draw={drawKills}
+      columns={[
+        { key: "run", label: "Run" }, { key: "hero", label: "Hero" }, { key: "crow_kills", label: "Crows" }, { key: "kills", label: "Kills" },
+      ]}
       legend={[{ label: "Crows", color: "--crow" }, { label: "Skeletons", color: "--skeleton" }]}
     />
   </Band>

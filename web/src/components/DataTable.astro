@@ -1,12 +1,7 @@
 ---
 /** The rows of a query as a table. On a phone a wide table scrolls inside its own box. */
-import type { NumberFormat } from "../lib/format.ts";
-import { text, type Query } from "../lib/queries.ts";
+import { text, type Column, type Query } from "../lib/queries.ts";
 
-interface Column extends NumberFormat {
-  key: string;
-  label: string;
-}
 interface Props {
   query: Query;
   /** What the table shows. A screen reader reads it first. */
@@ -24,7 +19,9 @@ const numeric = new Set(query.columns.filter((c) => c.numeric).map((c) => c.name
     <thead><tr>{columns.map((c) => <th scope="col" class:list={{ n: numeric.has(c.key) }}>{c.label}</th>)}</tr></thead>
     <tbody>
       {query.rows.map((_, row) => (
-        <tr>{columns.map((c) => <td class:list={{ n: numeric.has(c.key) }} data-query={query.id} data-column={c.key} data-row={row}>{text(query, c.key, c, row)}</td>)}</tr>
+        <tr>{columns.map((c) => c.note
+          ? <td class:list={{ n: numeric.has(c.key) }}><span data-query={query.id} data-column={c.key} data-row={row}>{text(query, c.key, c, row)}</span><span class="note" data-query={query.id} data-column={c.note} data-row={row}>{text(query, c.note, {}, row)}</span></td>
+          : <td class:list={{ n: numeric.has(c.key) }} data-query={query.id} data-column={c.key} data-row={row}>{text(query, c.key, c, row)}</td>)}</tr>
       ))}
     </tbody>
   </table>

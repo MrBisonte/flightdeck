@@ -25,12 +25,20 @@ const unplayed = q.heroes.rows.flatMap((r, row) => (Number(r.runs) > 0 ? [] : [r
 
 const SKULL = pixels(["..#####..", ".#######.", "#########", "#..###..#", "#..###..#", "####.####", ".#######.", "..#.#.#.."]);
 
-const drawSizes = (rows: Row[]): Draw => (size) => ({
+/** What a group of kills is called, one and many. */
+type Group = "burst" | "streak";
+const MANY: Record<Group, string> = { burst: "Bursts", streak: "Streaks" };
+const sizeColumns = (group: Group) => [
+  { key: "kills_in_group", label: `Kills in one ${group}` }, { key: "groups", label: `${MANY[group]} of this size` },
+  { key: "kills", label: "Kills" }, { key: "kills_pct", label: "Share of kills, %", digits: 1 },
+];
+
+const drawSizes = (rows: Row[], group: Group): Draw => (size) => ({
   height: 220,
   marginLeft: 44,
   marginRight: 0,
   marginBottom: 42,
-  x: { label: "Kills in the group", ticks: size === "wide" ? 12 : 6, tickFormat: "d" },
+  x: { label: `Kills in one ${group}`, ticks: size === "wide" ? 12 : 6, tickFormat: "d" },
   y: { label: "Kills", grid: true, ticks: 3 },
   marks: [
     Plot.rectY(rows, {
@@ -153,7 +161,7 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
         {q.burst_sizes.rows.length > 0 && (
           <p class="share"><Num from={q.groups} column="multi_kills_pct" row={0} digits={0} unit="%" /></p>
           <p>of all kills came in a burst of two or more.</p>
-          <Chart query={q.burst_sizes} title="Kills by the size of the burst" alt="Bars. Each bar is the number of kills that came in bursts of that size." draw={drawSizes(q.burst_sizes.rows)} />
+          <Chart query={q.burst_sizes} title="Kills by the size of the burst" alt="Bars. Each bar is the number of kills that came in bursts of that size." draw={drawSizes(q.burst_sizes.rows, "burst")} columns={sizeColumns("burst")} />
         )}
       </article>
       <article class="card">
@@ -162,7 +170,7 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
         {q.streak_sizes.rows.length > 0 && (
           <p class="share"><Num from={q.groups} column="multi_kills_pct" row={1} digits={0} unit="%" /></p>
           <p>of all kills came in a streak of two or more. <Num from={q.groups} column="title" row={1} />.</p>
-          <Chart query={q.streak_sizes} title="Kills by the size of the streak" alt="Bars. Each bar is the number of kills that came in streaks of that size." draw={drawSizes(q.streak_sizes.rows)} />
+          <Chart query={q.streak_sizes} title="Kills by the size of the streak" alt="Bars. Each bar is the number of kills that came in streaks of that size." draw={drawSizes(q.streak_sizes.rows, "streak")} columns={sizeColumns("streak")} />
         )}
       </article>
     </div>

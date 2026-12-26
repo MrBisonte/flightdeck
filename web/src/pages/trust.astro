@@ -47,6 +47,9 @@ const SECTIONS = [
           title="One run on two clocks"
           alt="Two bars for one run. The server clock runs from start to end. The game clock runs only in some parts of it."
           draw={drawClocks(clock_lanes)}
+          columns={[
+            { key: "clock", label: "Clock" }, { key: "from_minute", label: "Runs from, minute", digits: 1 }, { key: "to_minute", label: "To, minute", digits: 1 },
+          ]}
           legend={[{ label: "Server clock runs", color: "--crow" }, { label: "Game clock runs", color: "--ice" }, { label: "Clock stands still", color: "--line" }]}
         />
         <div class="columns rates">
@@ -132,9 +135,15 @@ const SECTIONS = [
     <p class="lede">A record should arrive each second. <Num from={silence_total} column="silences" /> <Num from={silence_total} column="sentence" /> <Num from={silence_total} column="open_question" /></p>
     <Chart
       query={silences}
-      title="Silences by cause and length"
-      alt="A grid of circles. Each row is a cause and each column is a length. A larger circle means more silences."
+      title="Silences by cause"
+      alt="One bar per cause. The longest bar is the cause with the most silences. The silences with no explanation come first."
       draw={drawSilences(silences, "No explanation")}
+      columns={[
+        { key: "cause", label: "Cause" }, { key: "silences", label: "Silences" }, { key: "under_half_a_minute", label: "Under half a minute" },
+        { key: "about_a_minute", label: "About a minute" }, { key: "up_to_ten_minutes", label: "Up to ten minutes" },
+        { key: "up_to_an_hour", label: "Up to an hour" }, { key: "over_an_hour", label: "Over an hour" },
+        { key: "longest_text", label: "Longest" },
+      ]}
       legend={[{ label: "Explained", color: "--crow" }, { label: "Not explained", color: "--gold" }]}
     />
     <p class="lede">A browser slows the timer of a hidden tab to about once a minute. A computer that sleeps stops it. Without a cause of this kind, a silence stays open.</p>

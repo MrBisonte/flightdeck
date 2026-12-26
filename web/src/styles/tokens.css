@@ -34,6 +34,13 @@
   --skeleton: #b8862a;
   --bolt: #7a86f0;
   --ice: #40d0f0;
+  --soldier: #c0587e;
+  /* The end of a fight. The same colours as phosphor and refused, and always beside words. */
+  --fight-won: #39ff14;
+  --fight-lost: #ff7a66;
+
+  /* The ground under a table. A section and a card set their own. */
+  --ground: var(--title);
 
   /* Type. Fonts of the reader's system, so the site ships no font file. */
   --read: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;

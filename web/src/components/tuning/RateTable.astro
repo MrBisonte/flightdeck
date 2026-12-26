@@ -6,14 +6,10 @@
 import Num from "../Num.astro";
 import TooFew from "./TooFew.astro";
 import { barScale, barWidth } from "../../lib/tuning.ts";
-import type { NumberFormat } from "../../lib/format.ts";
-import { cell, type Query } from "../../lib/queries.ts";
+import { cell, type Column as TableColumn, type Query } from "../../lib/queries.ts";
 
-interface Column extends NumberFormat {
-  key: string;
-  label: string;
-  /** The column with the text under the value. It stands alone when there is no value. */
-  note?: string;
+/** The text of `note` stands alone when there is no value. */
+interface Column extends TableColumn {
   /** The column that says `too few`, `enough` or `none` for this value. */
   sample?: string;
   /** Draws a bar: `share` is out of 100, `rate` is out of the largest value in the column. */
@@ -93,7 +89,7 @@ const startsGroup = (row: number) => group !== undefined && row > 0 && cell(quer
   .scroll { margin-top: 0; }
   @media (max-width: 1160px) { .tag { display: block; } }
   @media (max-width: 960px) {
-    .scroll tbody th { position: sticky; left: 0; background: var(--title); min-width: 116px; max-width: 116px; padding-right: 10px; }
+    .scroll :is(th:first-child, tbody th) { position: sticky; left: 0; background: var(--ground); min-width: 116px; max-width: 116px; padding-right: 10px; }
     .scroll .track { min-width: 90px; }
     .cards :is(table, caption, tbody) { display: block; }
     .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

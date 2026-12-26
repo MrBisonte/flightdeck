@@ -150,6 +150,10 @@ const drawLengths: Draw = (size) => ({
         title="How long a fight lasts, one block per finished fight"
         alt="Blocks on a scale of seconds, one pile per boss. Each block is a finished fight. A dark dot marks a fight the boss won."
         draw={drawLengths}
+        columns={[
+          { key: "boss", label: "Boss" }, { key: "from_s", label: "From, s" }, { key: "to_s", label: "To, s" },
+          { key: "winner", label: "Winner" }, { key: "place", label: "Block in the pile" },
+        ]}
         legend={[{ label: "Hero won", color: "--crow" }, { label: "Boss won, with a dot", color: "--skeleton" }]}
       />
       <p class="lede dim">The chart shows the <Num from={rule} column="newest_fights" /> newest finished fights of each boss. A pause does not count.</p>

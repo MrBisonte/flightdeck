@@ -19,7 +19,7 @@ pre { margin: 0; overflow-x: auto; font: 400 16px/1.5 var(--code); }
 .lede { max-width: 62ch; margin-top: 10px; }
 
 /* A panel with a border. */
-.card { background: var(--panel); border: 2px solid var(--line); padding: clamp(16px, 2.6vw, 30px); min-width: 0; }
+.card { --ground: var(--panel); background: var(--panel); border: 2px solid var(--line); padding: clamp(16px, 2.6vw, 30px); min-width: 0; }
 /* A panel for what the checks refused. */
 .refused { border: 2px solid var(--refused); background: var(--refused-ground); padding: 8px 10px; }
 .refused b { color: var(--refused); font-family: var(--term); }
@@ -56,15 +56,25 @@ details > :not(summary) { margin: 14px; }
 }
 .screen::after { transform: scaleY(-1); }
 
-/* Tables, from DataTable.astro and from a query the reader runs. */
-.scroll { overflow-x: auto; margin-top: 14px; }
+/* Tables, from DataTable.astro and from a query the reader runs. The light at the
+   right edge says that more columns follow. It stays with the box. The patch of
+   ground over it moves with the columns, so it hides the light at the last one. */
+.scroll {
+  overflow-x: auto; margin-top: 14px;
+  background:
+    linear-gradient(90deg, transparent, var(--ground) 50%) 100% 0 / 72px 100% no-repeat local,
+    linear-gradient(90deg, transparent, rgb(236 227 203 / .42)) 100% 0 / 34px 100% no-repeat scroll;
+}
 .table { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; }
 .table caption { text-align: left; color: var(--bone-dim); padding-bottom: 6px; }
 .table th, .table td { padding: 9px 18px 9px 0; text-align: left; vertical-align: top; font-weight: 400; }
 .table :is(th, td):last-child { padding-right: 0; }
-.table thead th { color: var(--bone-dim); vertical-align: bottom; }
+.table thead th { color: var(--bone-dim); vertical-align: bottom; line-height: 1.3; }
+.table :is(th, td):first-child { position: sticky; left: 0; background: var(--ground); }
+.table .note { display: block; color: var(--bone-dim); white-space: nowrap; }
 .table tbody tr { border-top: 1px solid var(--rule); }
-.table .n { text-align: right; white-space: nowrap; }
+.table .n { text-align: right; }
+.table td.n { white-space: nowrap; }
 
 /* Motion needs `@media (prefers-reduced-motion: no-preference)`. This block
    stops any that a page forgets to put there. */
@@ -73,4 +83,6 @@ details > :not(summary) { margin: 14px; }
 }
 @media (max-width: 760px) {
   .screen { padding: 18px 14px; }
+  .table :is(th, td) { padding-right: 14px; }
+  .table :is(th, td):first-child { max-width: 150px; }
 }

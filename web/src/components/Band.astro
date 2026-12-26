@@ -19,12 +19,13 @@ const { ground, id, title } = Astro.props;
 <style>
   section { position: relative; padding: 96px 0 72px; }
   section::before { content: ""; position: absolute; inset: 0 0 auto; height: 64px; image-rendering: pixelated; background: 50% 0 / 1280px 64px repeat-x; }
-  .plain { padding: 40px 0; background: var(--title); }
+  section { background: var(--ground); }
+  .plain { --ground: var(--title); padding: 40px 0; }
   .plain::before { content: none; }
-  .castle { background: var(--castle); }
+  .castle { --ground: var(--castle); }
   .castle::before { background-image: url("../assets/tiles/castle.png"); }
-  .lair { background: var(--lair); }
+  .lair { --ground: var(--lair); }
   .lair::before { background-image: url("../assets/tiles/maze.png"); }
-  .bastion { background: var(--bastion); }
+  .bastion { --ground: var(--bastion); }
   .bastion::before { background-image: url("../assets/tiles/bastion.png"); }
 </style>
