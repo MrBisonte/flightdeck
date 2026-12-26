@@ -1,0 +1,184 @@
+---
+/**
+ * One run as a timeline. Everything shares one axis: the ground of each map, the
+ * bands, the kills and the health. The page is complete without JavaScript, and
+ * src/scripts/play.ts adds the cursor.
+ */
+import { cell, type Query } from "../../lib/queries.ts";
+import { clock, COUNT_STEPS, lanes, stepLine, stretches, ticks, TIME_STEPS } from "../../lib/play.ts";
+import Num from "../Num.astro";
+import Fighter from "./Fighter.astro";
+
+interface Props {
+  runs: Query;
+  replay: Query;
+  /** The row of the run in `runs`. */
+  row: number;
+}
+/** A row of the query `replay`, with its place in the query. */
+interface ReplayRow {
+  index: number;
+  run_no: number; row_kind: string; x_s: number; kills: number; hp: number; kills_here: number;
+  moment: string; subject_key: string; defeated_later: boolean;
+  phase: string; map_key: string; place: string;
+}
+const { runs, replay, row } = Astro.props;
+const run = (column: string) => cell(runs, column, row);
+const hero = String(run("hero_key"));
+
+const own = replay.rows.map((r, index) => ({ ...r, index }) as unknown as ReplayRow).filter((r) => r.run_no === run("run_no"));
+const track = own.filter((r) => r.row_kind === "track");
+const story = own.filter((r) => r.row_kind === "moment");
+const end = story.at(-1)?.x_s ?? 0;
+const kills = Number(run("kills"));
+const health = Number(run("most_hp"));
+
+const at = (seconds: number) => Number((end > 0 ? (100 * seconds) / end : 0).toFixed(2));
+const span = (s: { from: number; to: number }) => `left:${at(s.from)}%;width:${Number((at(s.to) - at(s.from)).toFixed(2))}%`;
+const line = (key: "kills" | "hp", top: number) => stepLine(track.map((r) => ({ x: r.x_s, y: r[key] })), end, top);
+const killLine = line("kills", kills);
+const healthLine = line("hp", health);
+const marks = track.filter((r) => r.kills_here > 0).map((r) => `M${at(r.x_s) * 10} 0V10`).join("");
+const maps = stretches<"map_key", string>(track, "map_key", end);
+const bands = stretches<"phase", string>(track, "phase", end).filter((b) => b.value !== "play");
+
+// A flag needs about 20 pixels: 2.4% of a wide drawing, 7% of a phone.
+const places = story.map((m) => at(m.x_s));
+const [wide, narrow] = [lanes(places, 2.4), lanes(places, 7)];
+
+// A boss stands where the hero met it. A beaten boss lies where it fell.
+const met = story.filter((m) => m.moment === "boss met");
+const fell = (m: ReplayRow) => story.find((d) => m.defeated_later && d.moment === "boss defeated" && d.subject_key === m.subject_key && d.index > m.index);
+const bosses = met.flatMap((m) => {
+  const down = fell(m);
+  const standing = { who: m.subject_key, pose: "standing" as const, from: m.x_s, to: down?.x_s };
+  return down ? [standing, { who: m.subject_key, pose: "beaten" as const, from: down.x_s, to: undefined }] : [standing];
+});
+// On a phone only a drawing with free ground to its right is shown.
+const crowded = (x: number) => [...bosses.filter((b) => b.to === undefined).map((b) => at(b.from)), 100].some((other) => other > x && other - x < 24);
+const cursor = track.map((r) => ({ x: r.x_s, kills: r.kills, hp: r.hp, place: r.place }));
+---
+<div class="replay" data-replay data-end={end}>
+  <div class="plot" data-plot style={`--wide:${Math.max(0, ...wide) + 1};--narrow:${Math.max(0, ...narrow) + 1}`}>
+    <ol class="flags" aria-hidden="true">
+      {story.map((m, i) => <li class={m.moment.replace(" ", "-")} style={`--at:${places[i]};--w:${wide[i]};--n:${narrow[i]}`} data-fixed>{i + 1}</li>)}
+    </ol>
+    <div class="scene">
+      {maps.map((m) => <div class:list={["ground", m.value]} style={span(m)}><span>{m.value.replaceAll("_", " ")}</span></div>)}
+      {bosses.map((b) => (
+        <div class:list={["stands", { crowded: crowded(at(b.from)) }]} style={`--at:${at(b.from)}`} data-from={b.from} data-to={b.to} hidden={b.to !== undefined}>
+          <Fighter who={b.who} pose={b.pose} />
+        </div>
+      ))}
+      <div class="stands hero" style="--at:100" data-hero>
+        <div data-up hidden={run("died") === true}><Fighter who={hero} pose="standing" /></div>
+        <div data-down hidden={run("died") !== true}><Fighter who={hero} pose="beaten" /></div>
+      </div>
+    </div>
+    <svg class="marks" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><path d={marks} /></svg>
+    <div class="panel kills">
+      {ticks(kills * 0.9, COUNT_STEPS, 4).slice(1).map((t) => <i style={`bottom:${(100 * t) / kills}%`}><span data-fixed>{t}</span></i>)}
+      <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Kills so far, from the start to the end of the run. The list under the drawing has the values at each moment.">
+        <path class="fill" d={`${killLine}V100H0Z`} /><path class="line" d={killLine} />
+      </svg>
+      <b><Num from={runs} column="kills_text" row={row} /></b>
+    </div>
+    <div class="panel health">
+      <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Health, from the start to the end of the run. The list under the drawing has the values at each moment.">
+        <path class="fill" d={`${healthLine}V100H0Z`} /><path class="line" d={healthLine} />
+      </svg>
+      <b><Num from={runs} column="hp_text" row={row} /></b>
+    </div>
+    {bands.map((b) => <div class:list={["band", b.value]} style={span(b)}></div>)}
+    <div class="line-now" data-line hidden></div>
+    <ol class="axis" aria-hidden="true">
+      {ticks(end, TIME_STEPS, 8).map((t, i) => <li class:list={{ odd: i % 2 === 1 }} style={`--at:${at(t)}`} data-fixed>{clock(t)}</li>)}
+    </ol>
+  </div>
+  <div class="controls" data-controls hidden>
+    <input type="range" min="0" max={Math.ceil(end)} value={Math.ceil(end)} step="1" aria-label="Moment of the run" data-slider />
+    <button type="button" data-play>Play this run</button>
+    <p data-now></p>
+  </div>
+  <ol class="story">
+    {story.map((m, i) => (
+      <li>
+        <span class:list={["flag", m.moment.replace(" ", "-")]} aria-hidden="true" data-fixed>{i + 1}</span>
+        <div>
+          <p><b><Num from={replay} column="clock" row={m.index} /></b> <Num from={replay} column="story" row={m.index} /></p>
+          <p class="dim">Kills <Num from={replay} column="kills" row={m.index} />, health <Num from={replay} column="hp" row={m.index} /></p>
+        </div>
+      </li>
+    ))}
+  </ol>
+  <script is:inline type="application/json" data-track set:html={JSON.stringify(cursor).replaceAll("<", "\\u003c")} />
+</div>
+<style>
+  .plot { --scene: 128px; position: relative; user-select: none; }
+  .flags { position: relative; height: calc(var(--wide) * 24px); }
+  .flags li, .flag { font: 700 15px/20px var(--term); min-width: 20px; height: 20px; text-align: center; background: var(--bone); color: var(--title); }
+  .flags li { position: absolute; left: calc(var(--at) * 1%); bottom: calc(var(--w) * 24px); transform: translateX(calc(var(--at) * -1%)); }
+  .flags li::after { content: ""; position: absolute; left: calc(var(--at) * 1%); top: 100%; width: 1px; height: calc(var(--w) * 24px + 4px); background: var(--bone); }
+  .replay .boss-met { background: var(--gold); }
+  .replay .boss-defeated { background: var(--phosphor); }
+
+  .scene { position: relative; height: var(--scene); overflow: hidden; background: var(--title); }
+  .ground { position: absolute; inset: 0 auto 0 0; background: #2a2b30; border-left: 2px solid var(--title); image-rendering: pixelated; }
+  .ground > span { position: absolute; left: 6px; bottom: 2px; padding: 0 6px; font: 700 15px/1.4 var(--term); background: var(--title); }
+  .ground > span::first-letter { text-transform: uppercase; }
+  .forest { background: url("../../assets/tiles/forest.png") 0 0 / 1280px 160px; }
+  .castle, .maze, .bastion { background: linear-gradient(transparent 64px, var(--floor) 0), var(--wall) 0 0 / 1280px 64px repeat-x; }
+  .castle { --floor: #22252d; --wall: url("../../assets/tiles/castle.png"); }
+  .maze { --floor: #2a211a; --wall: url("../../assets/tiles/maze.png"); }
+  .bastion { --floor: #2b261e; --wall: url("../../assets/tiles/bastion.png"); }
+  .stands { position: absolute; bottom: 26px; left: calc(var(--at) * 1%); transform: translateX(calc(var(--at) * -1%)) scale(2); transform-origin: calc(var(--at) * 1%) 100%; }
+
+  .marks { width: 100%; height: 12px; margin-top: 6px; }
+  .marks path { stroke: var(--bone); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .panel { position: relative; margin-top: 6px; background: var(--panel); border-bottom: 1px solid var(--bone-dim); }
+  .panel svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .panel b { position: absolute; left: 6px; top: 2px; font: 700 16px/1.4 var(--term); background: var(--panel); padding: 0 6px; z-index: 2; }
+  .panel i { position: absolute; left: 0; right: 0; border-top: 1px solid var(--rule); }
+  .panel i span { position: absolute; right: 0; bottom: 0; font: 400 14px/1.2 var(--read); color: var(--bone-dim); }
+  .line { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .fill { opacity: .28; }
+  .kills { height: 180px; }
+  .kills .line { stroke: var(--crow); }
+  .kills .fill { fill: var(--crow); }
+  .health { height: 72px; }
+  .health .line { stroke: var(--phosphor); }
+  .health .fill { fill: var(--phosphor); }
+
+  .band { position: absolute; top: calc(var(--wide) * 24px); bottom: 26px; pointer-events: none; }
+  /* The shade starts under the scene, so it never dims a drawing. */
+  .band::after { content: ""; position: absolute; inset: var(--scene) 0 0; }
+  .band.boss { box-shadow: inset 0 4px var(--gold); }
+  .band.boss::after { background: rgb(255 210 60 / .11); }
+  .band.pause::after { background: repeating-linear-gradient(135deg, rgb(185 175 149 / .38) 0 2px, transparent 2px 8px); }
+  .axis { position: relative; height: 26px; }
+  .axis li { position: absolute; top: 5px; left: calc(var(--at) * 1%); transform: translateX(calc(var(--at) * -1%)); font-size: 14px; line-height: 1.4; color: var(--bone-dim); }
+  .line-now { position: absolute; top: 0; bottom: 26px; left: calc(var(--now) * 1%); width: 2px; margin-left: -1px; background: var(--gold); pointer-events: none; }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+  .controls[hidden] { display: none; }
+  .controls input { flex: 1 0 100%; height: 44px; margin: 0; accent-color: var(--gold); cursor: ew-resize; }
+  .controls p { font: 700 17px/1.4 var(--term); }
+
+  .story { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 14px 24px; margin-top: 22px; }
+  .story li { display: flex; gap: 12px; align-items: start; }
+  .story .flag { margin-top: 3px; }
+  .story b { font-family: var(--term); }
+
+  @media (max-width: 760px) {
+    .flags { height: calc(var(--narrow) * 24px); }
+    .band { top: calc(var(--narrow) * 24px); }
+    .flags li { bottom: calc(var(--n) * 24px); }
+    .flags li::after { height: calc(var(--n) * 24px + 4px); }
+    .plot { --scene: 84px; }
+    .forest { background-size: 640px 80px; }
+    .castle, .maze, .bastion { background: linear-gradient(transparent 32px, var(--floor) 0), var(--wall) 0 0 / 640px 32px repeat-x; }
+    .stands { bottom: 24px; transform: translateX(calc(var(--at) * -1%)); }
+    .crowded, .odd { display: none; }
+    .kills { height: 140px; }
+  }
+</style>

@@ -1,0 +1,50 @@
+---
+/** One boss: how the fights with it ended. The bar is every fight, so it has the same length for each boss. */
+import type { Query } from "../../lib/queries.ts";
+import Num from "../Num.astro";
+import Fighter from "./Fighter.astro";
+
+interface Props {
+  bosses: Query;
+  row: number;
+}
+const { bosses, row } = Astro.props;
+const boss = bosses.rows[row]!;
+const met = Number(boss.encounters) > 0;
+const ENDINGS = [
+  { key: "defeated", label: "Boss defeated" },
+  { key: "died", label: "Player died" },
+  { key: "unresolved", label: "No ending in the log" },
+] as const;
+const shown = ENDINGS.filter(({ key }) => Number(boss[key]) > 0);
+---
+<li class:list={{ unmet: !met }}>
+  <div class="face"><Fighter who={String(boss.boss_key)} pose="portrait" /></div>
+  <div class="name">
+    <h3><Num from={bosses} column="boss" row={row} /></h3>
+    <p class="dim"><Num from={bosses} column="about" row={row} /></p>
+  </div>
+  <div>
+    <p><Num from={bosses} column="fights_text" row={row} />{met && <span class="dim">, <Num from={bosses} column="length_text" row={row} /></span>}</p>
+    {met && (
+      <div class="bar">{shown.map(({ key }) => <i class={key} style={`width:${boss[`${key}_pct`]}%`}></i>)}</div>
+      <p class="ends">{shown.map(({ key, label }) => <span><i class={key}></i>{label} <b><Num from={bosses} column={key} row={row} /></b></span>)}</p>
+    )}
+  </div>
+</li>
+<style>
+  li { display: grid; grid-template-columns: 96px 190px 1fr; gap: 8px 24px; align-items: center; padding: 18px 0; border-top: 1px solid var(--line); }
+  .face { display: flex; justify-content: center; }
+  .bar { display: flex; gap: 2px; height: 18px; margin-top: 6px; }
+  .bar i { display: block; }
+  .defeated { background: var(--phosphor); }
+  .died { background: var(--refused); }
+  .unresolved { background: repeating-linear-gradient(135deg, var(--bone-dim) 0 2px, var(--line) 2px 6px); }
+  .ends { display: flex; flex-wrap: wrap; gap: 0 22px; margin-top: 6px; font-size: 16px; }
+  .ends i { display: inline-block; width: 12px; height: 12px; margin-right: 7px; }
+  .unmet .face { opacity: .6; }
+  @media (max-width: 760px) {
+    li { grid-template-columns: 84px 1fr; }
+    li > :last-child { grid-column: 1 / -1; }
+  }
+</style>
