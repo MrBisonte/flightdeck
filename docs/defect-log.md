@@ -4,7 +4,7 @@ Every defect found while building this repository: what broke, why, and what
 fixed it.
 
 The log exists because a pipeline that finds problems in
-data has to account for the problems in its own build. This log lists twenty-seven
+data has to account for the problems in its own build. This log lists twenty-eight
 defects. All of them are closed.
 
 ## Summary
@@ -12,11 +12,11 @@ defects. All of them are closed.
 | Severity | Count | Meaning |
 |---|---|---|
 | High | 18 | Would reach a user, break a run, or disclose information |
-| Medium | 9 | Caught inside the build, or degrades quality without breaking it |
+| Medium | 10 | Caught inside the build, or degrades quality without breaking it |
 
 | Category | Count |
 |---|---|
-| Data contract and schema | 15 |
+| Data contract and schema | 16 |
 | Tooling and gates | 8 |
 | Build and packaging | 2 |
 | Process | 2 |
@@ -32,14 +32,14 @@ The table shows which control earned its place.
 | Live run | 7 | DEF-08, DEF-09, DEF-13, DEF-14, DEF-16, DEF-20, DEF-27 |
 | CI | 2 | DEF-05, DEF-06 |
 | Manual check | 2 | DEF-07, DEF-12 |
-| Peer or code review | 6 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26 |
+| Peer or code review | 7 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26, DEF-28 |
 | Audit against the game source | 4 | DEF-17, DEF-18, DEF-19, DEF-21 |
 
 ```
    tests + gates   ->  6 defects   found before anything ran end to end
    CI              ->  2 defects   found on a clean machine, not this one
    live run        ->  7 defects   found only by running the real path
-   review          ->  6 defects   found only by a second reader
+   review          ->  7 defects   found only by a second reader
    source audit    ->  4 defects   found only by reading the game's own code
 ```
 
@@ -414,9 +414,21 @@ stops being true.
 | **Found by** | Live run |
 | **Fixed in** | `b0c7f7d` |
 
+### DEF-28. The pause between two page loads read as a silent page
+
+| Field | Detail |
+|---|---|
+| **Severity** | Medium |
+| **Category** | Data contract and schema |
+| **Symptom** | The site reported one stall of 472 seconds that nothing explained |
+| **Root cause** | One log file can hold several page loads. The gap ended with the hello of the next one, and a hello has no tab state, so the rule read it as a visible tab |
+| **Resolution** | `gap_causes` holds the rule once. A gap that ends with a hello counts as `between two page loads` |
+| **Found by** | Code review |
+| **Fixed in** | `264684d` |
+
 ## What the log says
 
-Four patterns come out of twenty-seven entries.
+Four patterns come out of twenty-eight entries.
 
 1. **Controls that always pass are invisible.** DEF-03, DEF-11 and DEF-15 all
    produced a green result over a check that tested less than it claimed. Each
@@ -425,8 +437,8 @@ Four patterns come out of twenty-seven entries.
    suite and appeared within minutes of a live capture. DEF-14 needed the path
    run twice, from two directories. DEF-16 needed two browsers at once, which
    no fixture and no test had ever arranged.
-3. **Some defects need a second reader.** DEF-10 and DEF-22 to DEF-26 passed
-   every automated gate. Review caught them.
+3. **Some defects need a second reader.** DEF-10, DEF-22 to DEF-26 and
+   DEF-28 passed every automated gate. Review caught them.
 4. **A difference between two sources does not name the guilty one.** DEF-17
    blamed the game for a counter that was right. The two numbers counted
    different things. DEF-18 and DEF-19 have the same cause: an event read by its
