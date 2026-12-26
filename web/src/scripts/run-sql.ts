@@ -70,6 +70,9 @@ async function run(parts: Parts): Promise<void> {
     status.textContent = "";
     return;
   }
+  const stopped = new AbortController();
+  const end = () => stopped.abort(new DOMException("You stopped the query before it started.", "AbortError"));
+  stop.addEventListener("click", end);
   // A disabled or hidden button loses the focus of the keyboard, so the end of the run gives it back.
   const hadFocus = document.activeElement === button;
   button.disabled = true;
@@ -77,11 +80,12 @@ async function run(parts: Parts): Promise<void> {
   status.textContent = started ? "DuckDB runs the query." : "DuckDB starts in this browser. The first run downloads about 9 MB.";
   try {
     const { runSql } = await engine();
-    show(parts, await runSql(sql));
+    show(parts, await runSql(sql, stopped.signal));
     started = true;
   } catch (error) {
     fail(parts, error);
   } finally {
+    stop.removeEventListener("click", end);
     const stopHadFocus = document.activeElement === stop;
     button.disabled = false;
     stop.hidden = true;
@@ -93,5 +97,4 @@ for (const box of document.querySelectorAll<HTMLElement>("[data-sql-box]")) {
   const parts = partsOf(box);
   parts.run.hidden = false;
   parts.run.addEventListener("click", () => void run(parts));
-  parts.stop.addEventListener("click", () => void engine().then(({ stopSql }) => stopSql()));
 }

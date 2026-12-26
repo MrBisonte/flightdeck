@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { download, within } from "../src/lib/wasm.ts";
+import { download } from "../src/lib/wasm.ts";
 
 /** What each address of the test server does. */
 const ANSWERS: Record<string, (r: ServerResponse) => unknown> = {
@@ -45,9 +45,4 @@ test("a stop ends the download with its reason", async () => {
   stop.abort(new Error("stopped by the reader"));
   await waiting;
   await assert.rejects(text("/whole", 5000, stop.signal), /stopped by the reader/);
-});
-
-test("an answer in time passes, and a late one fails", async () => {
-  assert.equal(await within(1000, Promise.resolve(5), "late"), 5);
-  await assert.rejects(within(10, new Promise(() => {}), "late"), /^Error: late/);
 });

@@ -53,11 +53,19 @@ export async function download(address: string, idleMs: number, signal: AbortSig
   }
 }
 
-/** Fail when the promise has no answer in time. */
-export async function within<T>(ms: number, promise: Promise<T>, otherwise: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(otherwise)), ms); });
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+/** A queue that does one piece of work at a time. A stop takes work that still waits out
+ *  of the queue. Work that runs has to end itself. */
+export function turns() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(work: () => Promise<T>, stop: AbortSignal): Promise<T> => new Promise((done, fail) => {
+    const leave = () => fail(stop.reason);
+    if (stop.aborted) return leave();
+    stop.addEventListener("abort", leave);
+    last = last.then(() => {
+      stop.removeEventListener("abort", leave);
+      return stop.aborted ? undefined : work().then(done, fail);
+    });
+  });
 }
 
 /** What the tokenizer of DuckDB gives: where each token starts, in bytes. It skips comments. */

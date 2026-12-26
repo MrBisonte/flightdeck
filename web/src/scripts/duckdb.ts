@@ -4,7 +4,7 @@ import wasmFile from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import type { Size } from "../lib/explore.ts";
 import type { Value } from "../lib/format.ts";
 import { url } from "../lib/site.ts";
-import { download, publishView, rowsOf, statements, within, type Batch } from "../lib/wasm.ts";
+import { download, publishView, rowsOf, statements, turns, type Batch } from "../lib/wasm.ts";
 
 /** What a query gave: the column names, and the rows in column order. */
 export interface Result extends Omit<Size, "rows"> {
@@ -16,7 +16,7 @@ export interface Result extends Omit<Size, "rows"> {
 const MAX_ROWS = 100_000;
 /** A download ends when nothing arrives for this long. A slow line has no other limit. */
 const IDLE_MS = 30_000;
-/** The start of the engine after its download. A slow phone needs some seconds. */
+/** The start of the engine, without any download. A slow phone needs some seconds. */
 const START_MS = 60_000;
 
 interface Engine {
@@ -32,10 +32,10 @@ interface Session {
   engine: Promise<Engine>;
   /** Its signal ends the session. The reason is what the reader sees. */
   ended: AbortController;
-  /** The run before the next one. One connection does one query at a time. */
-  last: Promise<unknown>;
 }
 let session: Session | undefined;
+/** One connection does one query at a time, so the boxes of a page take turns. */
+const inTurn = turns();
 
 const absolute = (path: string): string => new URL(path, location.href).href;
 const data = (path: string, signal: AbortSignal) => download(absolute(url(`data/${path}`)), IDLE_MS, signal);
@@ -50,11 +50,16 @@ async function keep(file: string, type: string, signal: AbortSignal): Promise<st
 async function open(db: AsyncDuckDB, wasm: string): Promise<AsyncDuckDBConnection> {
   await db.instantiate(wasm);
   await db.open({});
-  const connection = await db.connect();
-  // Without this, DuckDB asks extensions.duckdb.org for its Parquet reader.
-  await connection.query(`SET custom_extension_repository = '${absolute(url("duckdb-extensions"))}'`);
+  return db.connect();
+}
+
+/** Give DuckDB its Parquet reader from this site. Without this, it asks extensions.duckdb.org. */
+async function loadParquet(db: AsyncDuckDB, connection: AsyncDuckDBConnection, signal: AbortSignal): Promise<void> {
+  const from = absolute(url("duckdb-extensions"));
+  // LOAD has no limit of its own. So the page downloads the file first, and LOAD takes it from the cache.
+  await download(`${from}/${await db.getVersion()}/wasm_eh/parquet.duckdb_extension.wasm`, IDLE_MS, signal);
+  await connection.query(`SET custom_extension_repository = '${from}'`);
   await connection.query("LOAD parquet");
-  return connection;
 }
 
 async function start(ended: AbortController): Promise<Engine> {
@@ -67,23 +72,20 @@ async function start(ended: AbortController): Promise<Engine> {
   worker.addEventListener("error", () => ended.abort(new Error("DuckDB stopped with a fault. Run the query again.")));
   signal.addEventListener("abort", () => worker.terminate());
   const db = new AsyncDuckDB(new VoidLogger(), worker);
-  const connection = await within(START_MS, open(db, wasm), "DuckDB did not start in this browser. Run the query again, or use another browser.");
+  const late = setTimeout(() => ended.abort(new Error("DuckDB did not start in this browser. Run the query again, or use another browser.")), START_MS);
+  const connection = await open(db, wasm).finally(() => clearTimeout(late));
+  await loadParquet(db, connection, signal);
   return { db, connection, published: JSON.parse(new TextDecoder().decode(list)) as string[], loaded: new Set() };
 }
 
 function begin(): Session {
   const ended = new AbortController();
   const engine = start(ended);
-  const mine: Session = { engine, ended, last: engine };
+  const mine: Session = { engine, ended };
   ended.signal.addEventListener("abort", () => { if (session === mine) session = undefined; });
   // A failed start must not stop a second try.
   engine.catch((error) => ended.abort(error));
   return mine;
-}
-
-/** End the query that runs, and the engine with it. The next run starts a new one. */
-export function stopSql(): void {
-  session?.ended.abort(new DOMException("You stopped the query. The next run starts DuckDB again, without the tables that your SQL made.", "AbortError"));
 }
 
 /** SQL about the catalog itself, which needs every relation. */
@@ -130,12 +132,19 @@ async function answer(mine: Session, sql: string): Promise<Result> {
   return { ...result, statements: parts.length };
 }
 
-/** Run SQL over the published relations, in this browser. Any relation can be named. */
-export async function runSql(sql: string): Promise<Result> {
+/** One run, from its turn to its end. A stop ends the engine too, because nothing else ends a query. */
+async function runNow(sql: string, stop: AbortSignal): Promise<Result> {
   const mine = (session ??= begin());
   const { signal } = mine.ended;
-  const run = mine.last.then(() => answer(mine, sql));
-  mine.last = run.catch(() => {});
-  const end = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-  return Promise.race([run, end]);
+  const end = () => mine.ended.abort(new DOMException("You stopped the query. The next run starts DuckDB again, without the tables that your SQL made.", "AbortError"));
+  stop.addEventListener("abort", end);
+  const over = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  try {
+    return await Promise.race([answer(mine, sql), over]);
+  } finally {
+    stop.removeEventListener("abort", end);
+  }
 }
+
+/** Run SQL over the published relations, in this browser. Any relation can be named. */
+export const runSql = (sql: string, stop: AbortSignal): Promise<Result> => inTurn(() => runNow(sql, stop), stop);
