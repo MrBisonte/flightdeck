@@ -376,6 +376,49 @@ def test_a_delete_that_stops_is_finished_by_the_next_fetch(place, at):
     assert place.rows() == {page_load_hash(CID_B): 4}
 
 
+class DeletingStore(FolderStore):
+    """A store in which somebody deletes a code at the n-th write of a fetch, before
+    the write or after it."""
+
+    def __init__(self, folder, at: int, when: str, code: str) -> None:
+        super().__init__(folder)
+        self.left, self.when, self.code = at, when, code
+
+    def _delete(self) -> None:
+        recordings.delete(FolderStore(self._folder), KEY, self.code, lambda: NOW)
+
+    def write(self, name, source):
+        self.left -= 1
+        if self.left == 0 and self.when == "before":
+            self._delete()
+        super().write(name, source)
+        if self.left == 0 and self.when == "after":
+            self._delete()
+
+
+def test_a_delete_during_the_downloads_wins(place):
+    place.put(play(CID_A)), place.put(play(CID_B))
+    with recordings.library(FolderStore(place.store_dir)) as (con, books, work):
+        job = recordings.Fetch(RecordingServer(place.game.url, READ_KEY), KEY, con, books, work,
+                               NOW, NAMES)
+        assert place.delete(CID_A[:8]) == (0, 0)
+        report = job.run()
+    assert (report.stored, report.blocked) == (1, 1)
+    assert place.rows() == {page_load_hash(CID_B): 4}
+    assert place.game.waiting() == []             # so the server deletes it after 30 days
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("at", [1, 2])
+def test_a_delete_during_the_writes_wins(place, at, when):
+    """Two months, so two writes. The deleted code has a row in the first."""
+    place.put(play(CID_A)), place.put(play(CID_B), name_of(CID_B, "2027-01-01"))
+    report = place.fetch(DeletingStore(place.store_dir, at, when, CID_A[:8]))
+    assert (report.stored, report.blocked) == (1, 1)
+    assert place.rows() == {page_load_hash(CID_B): 4}
+    assert place.game.waiting() == []
+
+
 def test_the_public_list_of_deleted_codes_holds_no_code(place):
     place.delete(CID_A[:8]), place.delete(CID_A[:8])
     rows = duckdb.execute("SELECT code_tag, epoch(deleted_at) FROM read_parquet(?)", [

@@ -62,6 +62,9 @@ recording with a blocked code. It does confirm it, so the server deletes the fil
 after 30 days. Each fetch also removes any row with a blocked code, which finishes a
 delete that stopped half way.
 
+A delete can run while a fetch runs. The fetch reads `deleted.parquet` again before
+each write to the store and before it confirms, so the delete wins.
+
 The site shows a deleted recording until its next build. Run
 `gh workflow run ci.yml` to build it now.
 
