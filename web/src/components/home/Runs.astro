@@ -22,7 +22,7 @@ const anyRuns = Number(cell(total, "runs")) > 0;
 ---
 <Band ground="lair" id="runs">
   <Fragment slot="title"><Num from={total} column="runs" /> <Num from={total} column="runs_word" />, <Num from={total} column="minutes" /> <Num from={total} column="minutes_word" /> of play</Fragment>
-  <p class="lede"><Num from={total} column="list_rule" />{anyRuns && " A hero who lies down died in that run."}</p>
+  <p class="lede"><Num from={total} column="list_rule" />{anyRuns && " A hero who lies down, or is grey, died in that run."}</p>
   {kinds.length > 0 && <ul class="legend">{kinds.map(({ key, label }) => <li><i class={key} />{label}</li>)}</ul>}
   {anyRuns && <table data-query={runs.id}>
     <caption class="sr"><Num from={total} column="list_rule" /></caption>
