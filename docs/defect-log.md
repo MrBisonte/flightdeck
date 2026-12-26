@@ -4,19 +4,19 @@ Every defect found while building this repository: what broke, why, and what
 fixed it.
 
 The log exists because a pipeline that finds problems in
-data has to account for the problems in its own build. This log lists thirty-six
+data has to account for the problems in its own build. This log lists thirty-eight
 defects. All of them are closed.
 
 ## Summary
 
 | Severity | Count | Meaning |
 |---|---|---|
-| High | 26 | Would reach a user, break a run, or disclose information |
+| High | 28 | Would reach a user, break a run, or disclose information |
 | Medium | 10 | Caught inside the build, or degrades quality without breaking it |
 
 | Category | Count |
 |---|---|
-| Data contract and schema | 23 |
+| Data contract and schema | 25 |
 | Tooling and gates | 8 |
 | Build and packaging | 3 |
 | Process | 2 |
@@ -32,14 +32,14 @@ The table shows which control earned its place.
 | Live run | 7 | DEF-08, DEF-09, DEF-13, DEF-14, DEF-16, DEF-20, DEF-27 |
 | CI | 2 | DEF-05, DEF-06 |
 | Manual check | 5 | DEF-07, DEF-12, DEF-30, DEF-33, DEF-34 |
-| Peer or code review | 12 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26, DEF-28, DEF-29, DEF-31, DEF-32, DEF-35, DEF-36 |
+| Peer or code review | 14 | DEF-10, DEF-22, DEF-23, DEF-24, DEF-25, DEF-26, DEF-28, DEF-29, DEF-31, DEF-32, DEF-35, DEF-36, DEF-37, DEF-38 |
 | Audit against the game source | 4 | DEF-17, DEF-18, DEF-19, DEF-21 |
 
 ```
    tests + gates   ->  6 defects   found before anything ran end to end
    CI              ->  2 defects   found on a clean machine, not this one
    live run        ->  7 defects   found only by running the real path
-   review          -> 12 defects   found only by a second reader
+   review          -> 14 defects   found only by a second reader
    source audit    ->  4 defects   found only by reading the game's own code
 ```
 
@@ -522,9 +522,33 @@ stops being true.
 | **Found by** | Code review, with a recording made for it |
 | **Fixed in** | `fbc3bda` |
 
+### DEF-37. The controls screen cut a run in two
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | A player who opened the controls screen from the pause menu and played on had two runs. No published run had this |
+| **Root cause** | The reference file says that `controls` is outside a run. The game opens it from the title screen and from the pause menu, and goes back to the one it came from |
+| **Resolution** | `run_pulse` puts the screen in the run when the state before it was in the run. A test opens it from both menus |
+| **Found by** | Code review, against the source of the game |
+| **Fixed in** | `faaff89` |
+
+### DEF-38. A stranger's word could reach the public job log
+
+| Field | Detail |
+|---|---|
+| **Severity** | High |
+| **Category** | Data contract and schema |
+| **Symptom** | A recording made by hand could put its own words in the log of the daily copy, as the name of a field |
+| **Root cause** | The job printed the name of each field that the pipeline does not read |
+| **Resolution** | The job prints how many there are in each object, and no name |
+| **Found by** | Code review |
+| **Fixed in** | `8e974f2` |
+
 ## What the log says
 
-Four patterns come out of thirty-six entries.
+Four patterns come out of thirty-eight entries.
 
 1. **Controls that always pass are invisible.** DEF-03, DEF-11 and DEF-15 all
    produced a green result over a check that tested less than it claimed. Each
@@ -534,7 +558,7 @@ Four patterns come out of thirty-six entries.
    run twice, from two directories. DEF-16 needed two browsers at once, which
    no fixture and no test had ever arranged.
 3. **Some defects need a second reader.** DEF-10, DEF-22 to DEF-26, DEF-28,
-   DEF-29, DEF-31, DEF-32, DEF-35 and DEF-36 passed every automated gate. Review caught them.
+   DEF-29, DEF-31, DEF-32 and DEF-35 to DEF-38 passed every automated gate. Review caught them.
 4. **A difference between two sources does not name the guilty one.** DEF-17
    blamed the game for a counter that was right. The two numbers counted
    different things. DEF-18 and DEF-19 have the same cause: an event read by its
