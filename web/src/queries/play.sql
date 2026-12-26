@@ -35,7 +35,7 @@ SELECT CAST(row_number() OVER (ORDER BY rank_by_kills, run_id) AS INTEGER) AS ru
          WHEN 'died' THEN 'died'
          WHEN 'won' THEN 'won the game'
          WHEN 'left to menu' THEN 'left to the menu'
-         WHEN 'unresolved, page load ended first' THEN 'page closed'
+         WHEN 'unresolved, page load ended first' THEN 'no ending in the log'
          ELSE outcome
        END                                                    AS ending,
        strftime(epoch_ms(started_srv), '%-d %b %Y')           AS day
@@ -189,7 +189,7 @@ every_row AS (
              WHEN 'died' THEN 'Died ' || coalesce('against the ' || killer, 'in the ' || last_map)
              WHEN 'won' THEN 'Won the game'
              WHEN 'left to menu' THEN 'Left to the menu, alive'
-             WHEN 'unresolved, page load ended first' THEN 'The page closed. The log has no ending'
+             WHEN 'unresolved, page load ended first' THEN 'The log stops here, with no ending'
              ELSE 'Ended: ' || outcome
            END,
            false, kills, hp, NULL, NULL, NULL, NULL
@@ -246,7 +246,7 @@ SELECT rank_by_kills AS place,
        kills_per_min, t_50_kills_s,
        sim_active_s,
        replace(last_map, '_', ' ') AS last_map,
-       CASE outcome WHEN 'unresolved, page load ended first' THEN 'page closed' ELSE outcome END AS ending
+       CASE outcome WHEN 'unresolved, page load ended first' THEN 'no ending in the log' ELSE outcome END AS ending
 FROM run_scorecard
 ORDER BY rank_by_kills, run_id
 LIMIT 10
@@ -318,11 +318,16 @@ SELECT CASE WHEN g.boss_encounters = 0 THEN 'No boss fight is on record yet'
        f.runs || ' of ' || g.runs || CASE g.runs WHEN 1 THEN ' run' ELSE ' runs' END AS runs_text
 FROM game_summary g
 CROSS JOIN run_funnel f
-WHERE f.step = 'fought the boss'
+WHERE f.step = 'met a boss'
 
 -- name: bosses
 -- Every documented boss, and any other the log names. The 12 with the most fights.
--- Seconds are time with the game clock running.
+-- Seconds are time with the game clock running. The median, because one long fight
+-- moves an average of four.
+WITH lengths AS (
+    SELECT boss_key, CAST(round(median(sim_active_s)) AS INTEGER) AS median_s
+    FROM fact_boss_encounter GROUP BY boss_key
+)
 SELECT boss_key,
        upper(left(boss_key, 1)) || substr(replace(replace(boss_key, 'crowking', 'crow_king'), '_', ' '), 2) AS boss,
        CASE WHEN in_contract THEN description ELSE 'not in the contract' END AS about,
@@ -333,8 +338,9 @@ SELECT boss_key,
        round(100.0 * defeated   / nullif(encounters, 0), 1) AS defeated_pct,
        round(100.0 * died       / nullif(encounters, 0), 1) AS died_pct,
        round(100.0 * unresolved / nullif(encounters, 0), 1) AS unresolved_pct,
-       CAST(round(sim_active_s / nullif(encounters, 0)) AS INTEGER) || ' s a fight on average' AS length_text
+       'median ' || median_s || ' s a fight' AS length_text
 FROM boss_encounters_by_kind
+LEFT JOIN lengths USING (boss_key)
 ORDER BY encounters DESC, boss
 LIMIT 12
 
@@ -348,7 +354,7 @@ FROM run_scorecard
 -- name: maps
 -- Every documented map, and any other the log names. The 12 that most runs reached.
 -- A visit is one stay on a map. Its ending is a death, a win, the next map, the menu
--- or a closed page.
+-- or a log that stops.
 SELECT map_key,
        upper(left(map_key, 1)) || replace(substr(map_key, 2), '_', ' ') AS map,
        CASE WHEN in_contract THEN description ELSE 'not in the contract' END AS about,
@@ -360,7 +366,7 @@ SELECT map_key,
            nullif(moved_on, 0)     || ' moved on',
            nullif(won, 0)          || ' won',
            nullif(left_to_menu, 0) || ' left to the menu',
-           nullif(unresolved, 0)   || ' closed the page'), ''), 'Nobody got here yet') AS endings,
+           nullif(unresolved, 0)   || ' with no ending in the log'), ''), 'Nobody got here yet') AS endings,
        CAST(round(avg_sim_active_s) AS INTEGER) || ' s a visit on average' AS length_text
 FROM stage_progress
 WHERE mode_key = 'every mode'

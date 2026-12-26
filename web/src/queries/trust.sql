@@ -61,7 +61,8 @@ ORDER BY clock DESC, from_minute
 WITH opened AS (
   SELECT coalesce(origin_kind, 'unlisted') AS origin_kind,
          count(*) AS page_loads,
-         abs(median(hello_srv - hello_wall))::BIGINT AS usual
+         -- The distance first, then the median. One clock ahead and one behind would cancel.
+         median(abs(hello_srv - hello_wall))::BIGINT AS usual
   FROM sessions
   GROUP BY ALL
 ),
@@ -147,10 +148,11 @@ LIMIT 10
 -- name: silences
 -- A silence is more than 3 seconds between two records of one log file.
 -- vis is the state of the tab. A record that opens or closes a page has no vis.
+-- A page load that is not published leaves its hole here, as cause 1.
 -- A page that says goodbye closed. One that did not can have hung, so a new page
 -- after it explains nothing.
 WITH causes (cause_seq, cause) AS (
-  VALUES (1, 'Between two page loads'),
+  VALUES (1, 'No published page was open'),
          (2, 'Tab hidden, about one record a minute'),
          (3, 'Tab hidden, another length'),
          (4, 'No explanation')

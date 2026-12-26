@@ -163,7 +163,7 @@ SELECT hero_key,
        END AS played,
        outcome = 'died' AS died,
        CASE outcome
-         WHEN 'unresolved, page load ended first' THEN 'Page closed'
+         WHEN 'unresolved, page load ended first' THEN 'No ending in the log'
          ELSE upper(left(outcome, 1)) || substr(outcome, 2)
        END AS ending
 FROM clock

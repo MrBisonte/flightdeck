@@ -16,7 +16,8 @@ const publish = (name: string, select: string) =>
 before(async () => {
   await publish("sessions", `SELECT * FROM (VALUES
     ('a', 1, 1000::BIGINT, 990::BIGINT, 400000::BIGINT, 'local'), ('a', 2, 900000, 899990, NULL, 'local'),
-    ('a', 3, 999000, 998990, NULL, 'local'), ('b', 1, 5000, 4000, NULL, 'elsewhere')
+    ('a', 3, 999000, 998990, NULL, 'local'), ('b', 1, 5000, 4000, NULL, 'elsewhere'),
+    ('b', 2, 9000, 10000, NULL, 'elsewhere')
   ) t (session_id, page_load_seq, hello_srv, hello_wall, bye_srv, origin_kind)`);
   await publish("srv_gaps", `SELECT * FROM (VALUES
     ('a', 0::BIGINT, 60000::BIGINT, 60.0::DOUBLE, 'hidden', 'hidden'),
@@ -68,7 +69,7 @@ test("a refusal reason that the page does not know still gets a sentence", async
   assert.match(String(rows[1]!.why), /does not describe yet/);
 });
 
-test("a difference between two clocks has a unit that a person can read", async () => {
+test("a clock ahead and a clock behind do not cancel, and the difference has a unit", async () => {
   const { rows } = await run("skew");
   assert.deepEqual(rows.map((r) => [r.game_served_from, r.usual, r.largest]),
     [["A local test server", "10 ms", "2.0 hours"], ["An address that is not in the list", "1.0 s", "3.0 hours"]]);

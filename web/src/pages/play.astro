@@ -128,7 +128,7 @@ const drawSizes = (rows: Row[]): Draw => (size) => ({
 
   <Band ground="castle" id="bosses">
     <Fragment slot="title"><Num from={q.fights} column="title" /></Fragment>
-    {q.replay_runs.rows.length > 0 && <p class="lede"><Num from={q.fights} column="runs_text" /> fought a boss.</p>}
+    {q.replay_runs.rows.length > 0 && <p class="lede"><Num from={q.fights} column="runs_text" /> met a boss.</p>}
     <ul class="rows">{q.bosses.rows.map((_, row) => <Boss bosses={q.bosses} row={row} />)}</ul>
     <Sql query={q.bosses} />
   </Band>
