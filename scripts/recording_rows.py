@@ -4,22 +4,27 @@ Anybody can post to the game server, and the store these rows go to is public.
 So nothing is copied. Each record is read under the fixed schema of
 pipeline/00_raw.sql and built again, value by value, by the rule of its type:
 
-    text              kept when it is one word, as the pipeline's wire_name says,
-                      and `withheld` in every other case
-    number, boolean   kept. Infinity and NaN are no JSON and become null
+    name              kept when the contract or the game's schema lists it, and
+                      `withheld` in every other case
+    other text        `withheld`
+    number            kept inside the range that scripts/recording_rules.py gives it,
+                      and null outside. Infinity and NaN are in no range
+    true or false     kept
+    list, map         the first items, and the entries with a listed key
     free form object  emptied
 
 `href` keeps its origin when fixtures/reference/origins.csv lets it publish, and
 never a path or a query.
 `events.data` is a free form object with two parts the pipeline reads, so those two
-stay: `kind`, as a name, and the `rows` of a trace, each built again from its span
-and its numbers.
+stay: the `kind` of a game event, as a name, and the `rows` of a trace, each built
+again from its span and its numbers.
 
 The rebuild walks the type that read_wire returns. A field that the raw layer
 gains later is therefore covered on the day it is added, by the strict rule.
 
-The rules themselves live in the pipeline SQL. This module loads those macros and
-holds no second copy.
+The lists and the ranges are in scripts/recording_rules.py. The rules for a build id,
+an origin, a page load and a trace row live in the pipeline SQL. This module loads
+those macros and holds no second copy.
 """
 from __future__ import annotations
 
@@ -29,9 +34,11 @@ import hashlib
 import hmac
 import pathlib
 import re
+from typing import Mapping
 
 import duckdb
 
+from recording_rules import LIMITS, MAX_HELD_KEYS, STAMPED, Names, most_events
 from sanitize_flightlog import (BROWSER_FAMILIES, KNOWN_FAMILIES, MASK, listed_origins,
                                 public_stand_ins)
 
@@ -152,10 +159,6 @@ def load_macros(con: duckdb.DuckDBPyConnection) -> None:
 # --------------------------------------------------------------------------
 # The SQL that builds a record again
 # --------------------------------------------------------------------------
-def _text(value: str) -> str:
-    return f"wire_name({value})"
-
-
 def _withheld(value: str) -> str:
     return f"CASE WHEN {value} IS NOT NULL THEN 'withheld' END"
 
@@ -190,6 +193,25 @@ FIELD_RULES = {
     "stack": _withheld,
 }
 
+#: The text fields that hold a name, with the kind of name. A text field that is
+#: not here and not in FIELD_RULES is withheld.
+NAME_KINDS = {
+    "kind": "record_kind", "vis": "visibility", "class": "alarm_class",
+    "pulse.state": "state", "pulse.mode": "mode", "pulse.map": "map", "pulse.char": "char",
+    "pulse.boss": "boss",
+    "blockers.state": "state", "blockers.char": "char", "blockers.map": "map",
+    "blockers.snipeKeyName": "key", "blockers.heldKeys": "key",
+    "trace.level": "trace_level",
+    "events.level": "log_level", "events.source": "log_source", "events.code": "log_code",
+}
+
+#: The maps, with the kind of name that a key is. An entry with another key is dropped.
+MAP_KEYS = {"trace.spans": "span"}
+
+#: The numbers of a trace row, in the order of the text, with the type that each has.
+TRACE_NUMBERS = (("ms", "DOUBLE"), ("ms_max", "DOUBLE"), ("fill", "BIGINT"), ("img", "BIGINT"),
+                 ("mpx", "DOUBLE"))
+
 
 def _field(owner: str, name: str) -> str:
     return f"struct_extract({owner}, '{name}')"
@@ -199,94 +221,151 @@ def _is_trace(event: str) -> str:
     return f"coalesce({_field(event, 'source')} = 'trace', false)"
 
 
-def _message(event: str) -> str:
-    """A game event is a name from a list, and a trace says how many frames it
-    covers. Every other source writes a sentence, `window` the text of an exception."""
-    source, sent = _field(event, "source"), _field(event, "message")
-    return (f"CASE WHEN {sent} IS NULL THEN NULL "
-            f"WHEN is_game_event({source}) THEN wire_name({sent}) "
-            f"WHEN {_is_trace(event)} THEN coalesce(trace_frames({sent}) || ' frames', 'withheld') "
-            "ELSE 'withheld' END")
+def _in_range(value: str, path: str) -> str:
+    """The condition that a number is inside its range."""
+    if path not in LIMITS:
+        raise RecordingError(f"No range says which {path} is a real number of the game.",
+                             "Add one to LIMITS in scripts/recording_rules.py.")
+    low, high = LIMITS[path]
+    return f"{value} BETWEEN {low} AND {high}"
 
 
-def _trace_rows(sent: str) -> str:
-    """The rows of a trace that parse, written again from what they hold. A number
-    too large or too small for the pattern of trace_row does not survive it."""
-    parsed = f"list_transform(TRY_CAST({sent} AS VARCHAR[]), lambda r: trace_row(r))"
-    numbers = ("TRY_CAST(p.ms AS DOUBLE)", "TRY_CAST(p.ms_max AS DOUBLE)",
-               "TRY_CAST(p.fill AS BIGINT)", "TRY_CAST(p.img AS BIGINT)",
-               "TRY_CAST(p.mpx AS DOUBLE)")
-    # || gives NULL when one of its parts is NULL.
-    text = ("wire_name(p.span) || ' ' || {} || 'ms max ' || {} || ' ' || {} || ' fill ' "
-            "|| {} || ' img ' || {} || 'Mpx'").format(*numbers)
-    return (f"list_filter(list_transform({parsed}, lambda p: {text}), "
-            "lambda w: trace_row(w).span <> '')")
+class Rebuild:
+    """Writes the SQL that builds a record again with only what may be public in it.
 
+    names has every kind of name with the values that are allowed.
+    """
 
-def _event_data(event: str) -> str:
-    """The parts of a free form object that the pipeline reads, and no other key."""
-    data = _field(event, "data")
-    kind = f"wire_name({data}['kind'] ->> '$')"
-    sent = f"{data}['rows']"
-    rows = f"CASE WHEN {_is_trace(event)} THEN {_trace_rows(sent)} END"
-    return (f"CASE WHEN {data} IS NOT NULL THEN map_from_entries(list_filter(["
-            f"struct_pack(k := 'kind', v := CASE WHEN {kind} IS NOT NULL THEN to_json({kind}) END), "
-            f"struct_pack(k := 'rows', v := CASE WHEN {rows} IS NOT NULL THEN to_json({rows}) END)], "
-            "lambda part: part.v IS NOT NULL)) END")
+    def __init__(self, names: Mapping[str, frozenset[str]]) -> None:
+        self._names = names
+        #: The fields whose rule depends on another field of the same object.
+        self._event_rules = {"events.message": self._message, "events.data": self._event_data}
+        #: The lists, each with what it does to its items and how many it keeps.
+        self._list_rules = {"events": (self._items, most_events()),
+                            "blockers.heldKeys": (self._one_of_each, MAX_HELD_KEYS)}
 
+    def _listed(self, value: str, kind: str) -> str:
+        """The condition that a list has this name."""
+        listed = ", ".join("'" + name.replace("'", "''") + "'" for name in sorted(self._names[kind]))
+        return f"{value} IN ({listed or 'NULL'})"
 
-#: The fields whose rule depends on another field of the same object.
-EVENT_RULES = {"events.message": _message, "events.data": _event_data}
+    def _name(self, value: str, kind: str) -> str:
+        """The name when a list has it, and `withheld` in every other case."""
+        return (f"CASE WHEN {self._listed(value, kind)} THEN {value} "
+                f"WHEN {value} IS NOT NULL THEN 'withheld' END")
 
-#: The keys that _event_data keeps. Every other key is reported by name.
-EVENT_DATA_KEYS = ["kind", "rows"]
+    def _message(self, event: str) -> str:
+        """A game event is a name from a list, and a trace says how many frames it
+        covers. Every other source writes a sentence, `window` the text of an exception."""
+        source, sent = _field(event, "source"), _field(event, "message")
+        return (f"CASE WHEN {sent} IS NULL THEN NULL "
+                f"WHEN is_game_event({source}) THEN {self._name(sent, 'event')} "
+                f"WHEN {_is_trace(event)} THEN coalesce(trace_frames({sent}) || ' frames', 'withheld') "
+                "ELSE 'withheld' END")
 
+    def _trace_rows(self, sent: str) -> str:
+        """The rows of a trace that parse, written again from what they hold. One row
+        for each span at most. A row of another span does not survive, and neither does
+        a number outside its range or too long for the pattern of trace_row."""
+        parsed = f"list_transform(TRY_CAST({sent} AS VARCHAR[]), lambda r: trace_row(r))"
+        numbers = []
+        for name, dtype in TRACE_NUMBERS:
+            number = f"TRY_CAST(p.{name} AS {dtype})"
+            numbers.append(f"CASE WHEN {_in_range(number, f'events.data.rows.{name}')} "
+                           f"THEN {number} END")
+        span = f"CASE WHEN {self._listed('p.span', 'span')} THEN p.span END"
+        # || gives NULL when one of its parts is NULL.
+        text = ("{} || ' ' || {} || 'ms max ' || {} || ' ' || {} || ' fill ' "
+                "|| {} || ' img ' || {} || 'Mpx'").format(span, *numbers)
+        rows = (f"list_filter(list_transform({parsed}, lambda p: {text}), "
+                "lambda w: trace_row(w).span <> '')")
+        return f"list_slice({rows}, 1, {len(self._names['span'])})"
 
-def _struct(value: str, dtype, path: str, depth: int) -> str:
-    parts = []
-    for name, child in dtype.children:
-        child_path = f"{path}.{name}" if path else name
-        clean = (EVENT_RULES[child_path](value) if child_path in EVENT_RULES
-                 else rebuild(_field(value, name), child, child_path, depth))
-        parts.append(f'"{name}" := {clean}')
-    return f"CASE WHEN {value} IS NOT NULL THEN struct_pack({', '.join(parts)}) END"
+    def _event_data(self, event: str) -> str:
+        """The parts of a free form object that the pipeline reads, and no other key:
+        the kind of a game event, and the rows of a trace."""
+        data, source = _field(event, "data"), _field(event, "source")
+        sent_kind = self._name(f"{data}['kind'] ->> '$'", "event_kind")
+        kind = f"CASE WHEN is_game_event({source}) THEN {sent_kind} END"
+        sent = f"{data}['rows']"
+        rows = f"CASE WHEN {_is_trace(event)} THEN {self._trace_rows(sent)} END"
+        return (f"CASE WHEN {data} IS NOT NULL THEN map_from_entries(list_filter(["
+                f"struct_pack(k := 'kind', v := CASE WHEN {kind} IS NOT NULL THEN to_json({kind}) END), "
+                f"struct_pack(k := 'rows', v := CASE WHEN {rows} IS NOT NULL THEN to_json({rows}) END)], "
+                "lambda part: part.v IS NOT NULL)) END")
 
+    def _struct(self, value: str, dtype, path: str, depth: int) -> str:
+        parts = []
+        for name, child in dtype.children:
+            child_path = f"{path}.{name}" if path else name
+            clean = (self._event_rules[child_path](value) if child_path in self._event_rules
+                     else self.sql(_field(value, name), child, child_path, depth))
+            parts.append(f'"{name}" := {clean}')
+        return f"CASE WHEN {value} IS NOT NULL THEN struct_pack({', '.join(parts)}) END"
 
-def _map(value: str, dtype, path: str, depth: int) -> str:
-    """Keep the entries whose key is a name. Two `withheld` keys cannot share a map."""
-    item, (_, value_type) = f"e{depth}", dtype.children
-    if str(value_type[1]) == "JSON":
-        raise RecordingError(f"No rule says what of {path} may be public.",
-                             "Add one to EVENT_RULES in scripts/recording_rows.py.")
-    clean = rebuild(f"{item}.value", value_type[1], path, depth + 1)
-    return (f"map_from_entries(list_transform(list_filter(map_entries({value}), "
-            f"lambda {item}: wire_name({item}.key) = {item}.key), "
-            f"lambda {item}: struct_pack(k := {item}.key, v := {clean})))")
+    def _map(self, value: str, dtype, path: str, depth: int) -> str:
+        """Keep the entries whose key is a name of the list for this map."""
+        item, (_, value_type) = f"e{depth}", dtype.children
+        if path not in MAP_KEYS or str(value_type[1]) == "JSON":
+            raise RecordingError(f"No rule says what of {path} may be public.",
+                                 "Add one to MAP_KEYS in scripts/recording_rows.py.")
+        clean = self.sql(f"{item}.value", value_type[1], path, depth + 1)
+        return (f"map_from_entries(list_transform(list_filter(map_entries({value}), "
+                f"lambda {item}: {self._listed(f'{item}.key', MAP_KEYS[path])}), "
+                f"lambda {item}: struct_pack(k := {item}.key, v := {clean})))")
 
+    @staticmethod
+    def _items(cleaned: str) -> str:
+        return cleaned
 
-def rebuild(value: str, dtype, path: str = "", depth: int = 0) -> str:
-    """The SQL that builds value again with only what may be public in it."""
-    if path in FIELD_RULES:
-        return FIELD_RULES[path](value)
-    kind = dtype.id
-    if kind == "struct":
-        return _struct(value, dtype, path, depth)
-    if kind == "list":
+    @staticmethod
+    def _one_of_each(cleaned: str) -> str:
+        """Each value once, in the order of the alphabet. So the order in which a
+        sender wrote the values carries nothing."""
+        return f"list_sort(list_distinct({cleaned}))"
+
+    def _list(self, value: str, dtype, path: str, depth: int) -> str:
+        """The first items of a list, each built again."""
+        if path not in self._list_rules:
+            raise RecordingError(f"No rule says how long {path} may be.",
+                                 "Add one to Rebuild in scripts/recording_rows.py.")
+        arrange, most = self._list_rules[path]
         item = f"e{depth}"
-        clean = rebuild(item, dtype.children[0][1], path, depth + 1)
-        return f"list_transform({value}, lambda {item}: {clean})"
-    if kind == "map":
-        return _map(value, dtype, path, depth)
-    if kind == "varchar":
-        return _text(value)
-    if kind == "double":
-        return f"CASE WHEN isfinite({value}) THEN {value} END"
-    if kind == "decimal":                      # a clock, which JSON would print as 1.0
-        return f"CAST({value} AS BIGINT)"
-    if kind in ("integer", "boolean"):
-        return value
-    raise RecordingError(f"The raw layer reads a {kind}, and no rule here makes one safe.",
-                         "Add the type to rebuild in scripts/recording_rows.py.")
+        clean = self.sql(item, dtype.children[0][1], path, depth + 1)
+        cleaned = arrange(f"list_transform({value}, lambda {item}: {clean})")
+        return f"list_slice({cleaned}, 1, {most})"
+
+    def _number(self, value: str, kind: str, path: str) -> str:
+        """The number when it is inside its range. Infinity and NaN are in no range."""
+        if path in STAMPED:
+            return f"CAST({value} AS BIGINT)"
+        # A clock is a DECIMAL, which JSON would print as 1.0.
+        kept = f"CAST({value} AS BIGINT)" if kind == "decimal" else value
+        return f"CASE WHEN {_in_range(value, path)} THEN {kept} END"
+
+    def sql(self, value: str, dtype, path: str = "", depth: int = 0) -> str:
+        """The SQL that builds value again."""
+        if path in FIELD_RULES:
+            return FIELD_RULES[path](value)
+        kind = dtype.id
+        if kind == "struct":
+            return self._struct(value, dtype, path, depth)
+        if kind == "list":
+            return self._list(value, dtype, path, depth)
+        if kind == "map":
+            return self._map(value, dtype, path, depth)
+        if kind == "varchar":
+            return self._name(value, NAME_KINDS[path]) if path in NAME_KINDS else _withheld(value)
+        if kind in ("double", "decimal", "integer"):
+            return self._number(value, kind, path)
+        if kind == "boolean":
+            return value
+        raise RecordingError(f"The raw layer reads a {kind}, and no rule here makes one safe.",
+                             "Add the type to Rebuild in scripts/recording_rows.py.")
+
+
+#: The keys of `events.data` that Rebuild keeps. Every other key is reported by name.
+EVENT_DATA_KEYS = ["kind", "rows"]
 
 
 def _objects(dtype, json_path: str = "$", label: str = ""):
@@ -309,7 +388,7 @@ def _objects(dtype, json_path: str = "$", label: str = ""):
 class SafeRows:
     """Collects the rows of many recordings in the temporary table `fresh`."""
 
-    def __init__(self, con: duckdb.DuckDBPyConnection, key: CodeKey) -> None:
+    def __init__(self, con: duckdb.DuckDBPyConnection, key: CodeKey, names: Names) -> None:
         self._con, self._key = con, key
         #: Fields the raw layer does not name, as `pulse.locale`. Names only.
         self.unread_fields: set[str] = set()
@@ -317,10 +396,17 @@ class SafeRows:
         con.execute("SET threads = 1")
         load_macros(con)
         wire = con.sql("SELECT read_wire('{}'::JSON) AS wire").types[0]
-        self._rebuilt = rebuild("wire", wire)
+        self._rebuilt = Rebuild(names.allowed(self._checked(names.from_game))).sql("wire", wire)
         self._objects = list(_objects(wire))
         con.execute("CREATE OR REPLACE TEMP TABLE fresh (session_id VARCHAR, page_load VARCHAR, "
                     "code_tag VARCHAR, line_no INTEGER, wire VARCHAR)")
+
+    def _checked(self, from_game: Mapping[str, frozenset[str]]) -> dict[str, frozenset[str]]:
+        """The names of the game's schema that are names by the rule of the pipeline."""
+        return {kind: frozenset(name for name, in self._con.execute(
+                    "SELECT name FROM (SELECT unnest(?::VARCHAR[]) AS name) "
+                    "WHERE wire_name(name) = name", [sorted(values)]).fetchall())
+                for kind, values in from_game.items()}
 
     def read(self, path: pathlib.Path) -> None:
         """Read one file. The next calls of add take their records from it."""

@@ -16,10 +16,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import fake_game_server
 import recordings
-from helpers import Recording, page_load_hash, write_log
+from helpers import FIRST_SRV, SESSION_FILE, Recording, build_warehouse, page_load_hash, write_log
 from recording_rows import CodeKey, RecordingError, Refusal
+from recording_rules import Names
 from recording_server import RecordingServer, ServerError
 from recording_store import FolderStore, StoreError
+from test_hostile_records import publish, published_text
 
 READ_KEY = "obviously-fake-read-key"
 SECRET = "obviously-fake-code-key-" * 2
@@ -30,6 +32,9 @@ DAY = 24 * 60 * 60
 CID_A = "aaaaaaaa-a550-468f-836b-729691f60b54"
 CID_B = "bbbbbbbb-a550-468f-836b-729691f60b54"
 CID_C = "cccccccc-a550-468f-836b-729691f60b54"
+#: The names of the contract alone, as when the game publishes no schema.
+NAMES = Names.of(None)
+GAME_SCHEMA = json.loads((ROOT / "contracts" / "game_schema.json").read_text(encoding="utf-8"))
 
 
 def name_of(cid: str, day: str = "2026-12-25") -> str:
@@ -64,7 +69,7 @@ class Place:
     def fetch(self, store=None, **options):
         return recordings.fetch(store or FolderStore(self.store_dir),
                                 RecordingServer(self.game.url, READ_KEY), KEY,
-                                lambda: NOW, **options)
+                                lambda: NOW, NAMES, **options)
 
     def delete(self, code: str) -> tuple[int, int]:
         return recordings.delete(FolderStore(self.store_dir), KEY, code, lambda: NOW)
@@ -135,7 +140,7 @@ def test_a_recording_that_grows_during_the_copy_is_copied_again(place):
             return super().confirm(listed, sha256)
 
     report = recordings.fetch(FolderStore(place.store_dir),
-                              GrowingServer(place.game.url, READ_KEY), KEY, lambda: NOW)
+                              GrowingServer(place.game.url, READ_KEY), KEY, lambda: NOW, NAMES)
     assert (report.stored, report.changed, place.game.waiting()) == (0, 1, [name])
     assert place.fetch().stored == 1
     assert place.rows() == {page_load_hash(CID_A): 5}
@@ -288,7 +293,7 @@ def test_the_days_the_job_ran_add_up(place):
     bad = bad_recordings(place, days_old=60)
     server = RecordingServer(place.game.url, READ_KEY)
     let_go = [len(recordings.fetch(FolderStore(place.store_dir), server, KEY,
-                                   lambda: now + day * DAY, 50_000).let_go) for day in range(27)]
+                                   lambda: now + day * DAY, NAMES, 50_000).let_go) for day in range(27)]
     assert let_go == [0] * 25 + [len(bad), 0]
 
 
@@ -323,7 +328,7 @@ def test_an_old_recording_that_grew_since_the_list_is_not_let_go(place):
             return super().sha256(listed)
 
     report = recordings.fetch(FolderStore(place.store_dir),
-                              GrowingServer(place.game.url, READ_KEY), KEY, lambda: NOW)
+                              GrowingServer(place.game.url, READ_KEY), KEY, lambda: NOW, NAMES)
     assert (report.let_go, place.game.waiting()) == ([], [name])
 
 
@@ -371,6 +376,49 @@ def test_a_delete_that_stops_is_finished_by_the_next_fetch(place, at):
     assert place.rows() == {page_load_hash(CID_B): 4}
 
 
+class DeletingStore(FolderStore):
+    """A store in which somebody deletes a code at the n-th write of a fetch, before
+    the write or after it."""
+
+    def __init__(self, folder, at: int, when: str, code: str) -> None:
+        super().__init__(folder)
+        self.left, self.when, self.code = at, when, code
+
+    def _delete(self) -> None:
+        recordings.delete(FolderStore(self._folder), KEY, self.code, lambda: NOW)
+
+    def write(self, name, source):
+        self.left -= 1
+        if self.left == 0 and self.when == "before":
+            self._delete()
+        super().write(name, source)
+        if self.left == 0 and self.when == "after":
+            self._delete()
+
+
+def test_a_delete_during_the_downloads_wins(place):
+    place.put(play(CID_A)), place.put(play(CID_B))
+    with recordings.library(FolderStore(place.store_dir)) as (con, books, work):
+        job = recordings.Fetch(RecordingServer(place.game.url, READ_KEY), KEY, con, books, work,
+                               NOW, NAMES)
+        assert place.delete(CID_A[:8]) == (0, 0)
+        report = job.run()
+    assert (report.stored, report.blocked) == (1, 1)
+    assert place.rows() == {page_load_hash(CID_B): 4}
+    assert place.game.waiting() == []             # so the server deletes it after 30 days
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("at", [1, 2])
+def test_a_delete_during_the_writes_wins(place, at, when):
+    """Two months, so two writes. The deleted code has a row in the first."""
+    place.put(play(CID_A)), place.put(play(CID_B), name_of(CID_B, "2027-01-01"))
+    report = place.fetch(DeletingStore(place.store_dir, at, when, CID_A[:8]))
+    assert (report.stored, report.blocked) == (1, 1)
+    assert place.rows() == {page_load_hash(CID_B): 4}
+    assert place.game.waiting() == []
+
+
 def test_the_public_list_of_deleted_codes_holds_no_code(place):
     place.delete(CID_A[:8]), place.delete(CID_A[:8])
     rows = duckdb.execute("SELECT code_tag, epoch(deleted_at) FROM read_parquet(?)", [
@@ -406,7 +454,7 @@ def test_an_import_takes_only_the_named_page_loads(place, tmp_path):
               play(CID_A, notice=None).records + play(CID_B, notice=None).records)
     store = FolderStore(place.store_dir)
     for _ in range(2):
-        assert recordings.import_folder(store, KEY, tmp_path / "old", frozenset({CID_A})) == (1, 4)
+        assert recordings.import_folder(store, KEY, tmp_path / "old", frozenset({CID_A}), NAMES) == (1, 4)
     assert place.rows() == {page_load_hash(CID_A): 4}
 
 
@@ -414,7 +462,7 @@ def test_an_import_with_an_unknown_id_stores_nothing(place, tmp_path):
     write_log(tmp_path / "old" / name_of(CID_A), play(CID_A).records)
     with pytest.raises(RecordingError, match="1 of the 2 ids"):
         recordings.import_folder(FolderStore(place.store_dir), KEY, tmp_path / "old",
-                                 frozenset({CID_A, CID_B}))
+                                 frozenset({CID_A, CID_B}), NAMES)
     assert place.rows() == {}
 
 
@@ -423,7 +471,7 @@ def test_an_import_does_not_bring_a_deleted_code_back(place, tmp_path):
     place.delete(CID_A[:8])
     with pytest.raises(RecordingError, match="deleted code"):
         recordings.import_folder(FolderStore(place.store_dir), KEY, tmp_path / "old",
-                                 frozenset({CID_A}))
+                                 frozenset({CID_A}), NAMES)
 
 
 def test_an_import_refuses_what_the_fixtures_already_hold(place):
@@ -432,7 +480,7 @@ def test_an_import_refuses_what_the_fixtures_already_hold(place):
     record = json.loads(next(fixtures.glob("session-2026-09-17*")).open(encoding="utf-8").readline())
     with pytest.raises(RecordingError, match="fixtures"):
         recordings.import_folder(FolderStore(place.store_dir), KEY, fixtures,
-                                 frozenset({record["cid"]}))
+                                 frozenset({record["cid"]}), NAMES)
     assert place.rows() == {}
 
 
@@ -447,6 +495,67 @@ def test_a_pull_copies_the_months_and_the_last_fetch(place, tmp_path):
 
 
 # --------------------------------------------------------------------------
+# What a stranger sends
+# --------------------------------------------------------------------------
+WORD = "JaneDoe-of-Acme-is-a-thief"
+FALSE_SCORE = 2147483647
+
+
+def crafted() -> Recording:
+    """A recording with a word in each place that holds a name, and a score that no
+    run reaches."""
+    recording = Recording(cid=CID_A, notice=1, srv=FIRST_SRV + 100_000)
+    recording.beat("CROW_KILLED", kills=1, map=WORD, char=WORD, state="playing")
+    for _ in range(3):
+        tagged = recording.event("x", source=WORD) | {"level": WORD, "code": WORD,
+                                                      "data": {"kind": WORD}}
+        recording.beat(tagged, recording.event(WORD), kills=FALSE_SCORE, boss=WORD, mode=WORD)
+    alarm = recording.alarm(WORD)
+    alarm["blockers"] |= {"heldKeys": [WORD], "snipeKeyName": WORD, "state": WORD}
+    alarm["trace"] |= {"level": WORD, "spans": {WORD: alarm["trace"]["spans"]["sim"]}}
+    recording.records.append({**recording.records[1], "kind": WORD, "vis": WORD})
+    recording.bye()
+    return recording
+
+
+def test_the_words_and_the_score_of_a_stranger_reach_no_public_file(place, tmp_path, monkeypatch):
+    place.put(crafted())
+    assert place.fetch().stored == 1
+    stored = duckdb.execute("SELECT wire FROM read_parquet(?)", [
+        (place.store_dir / "recordings-2026-12.parquet").as_posix()]).fetchall()
+    assert len(stored) == len(crafted().records)
+
+    monkeypatch.chdir(tmp_path)
+    con = build_warehouse(tmp_path, {SESSION_FILE: play("local-page-load").records},
+                          store_recordings=(place.store_dir / "recordings-*.parquet").as_posix())
+    published = published_text(con, publish(con))
+    public = {"the store": "\n".join(wire for wire, in stored), **published}
+    assert [name for name, text in public.items()
+            if "JaneDoe" in text or str(FALSE_SCORE) in text] == []
+    # The record stays, and the pipeline flags what the copy withheld.
+    assert ("map", "withheld") in con.execute("SELECT field, value FROM unknown_values").fetchall()
+    assert con.execute("SELECT reconciles FROM contract_reconciliation").fetchone() == (True,)
+
+
+def test_the_game_schema_is_read_before_a_recording_is_confirmed(place, command, monkeypatch):
+    def offline(url):
+        raise OSError("no network")
+    name = place.put(play(CID_A))
+    for answer in (offline, lambda url: {"enums": {}}, lambda url: "<html>"):
+        monkeypatch.setattr(recordings.check_game_schema, "published", answer)
+        code, text = command("fetch")
+        assert (code, "The game's schema cannot be read" in text) == (1, True), text
+        assert (place.rows(), place.game.waiting()) == ({}, [name])
+
+
+def test_a_game_that_publishes_no_schema_leaves_the_names_of_the_contract(place, command, monkeypatch):
+    monkeypatch.setattr(recordings.check_game_schema, "published", lambda url: None)
+    place.put(play(CID_A))
+    code, text = command("fetch")
+    assert (code, "The game publishes no schema" in text, "copied    1" in text) == (0, True, True)
+
+
+# --------------------------------------------------------------------------
 # The command line, and what its log shows
 # --------------------------------------------------------------------------
 @pytest.fixture
@@ -456,6 +565,8 @@ def command(place, monkeypatch, capsys):
     monkeypatch.setenv("FLIGHT_SERVER_URL", place.game.url)
     # These tests read the text for a terminal, also when they run in a workflow.
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    # No test asks the network. The game's schema is the copy in contracts/.
+    monkeypatch.setattr(recordings.check_game_schema, "published", lambda url: GAME_SCHEMA)
 
     def _run(*args: str) -> tuple[int, str]:
         code = recordings.main(["--store", str(place.store_dir), *args])

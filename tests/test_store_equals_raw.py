@@ -16,9 +16,14 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import recordings
 from helpers import Recording, build_warehouse, write_log
 from recording_rows import CodeKey
+from recording_rules import Names
 from recording_store import FolderStore
 
 KEY = CodeKey("obviously-fake-code-key-" * 2)
+#: The game's schema with a boss that the contract does not have yet.
+GAME = json.loads((ROOT / "contracts" / "game_schema.json").read_text(encoding="utf-8"))
+GAME["enums"]["boss"] = [*GAME["enums"]["boss"], "bone_colossus"]
+NAMES = Names.of(GAME)
 #: The one fixture that carries a page load id: 286 records from the public build.
 FIXTURE = ROOT / "fixtures" / "raw" / "session-2026-09-17T07-32-55-912Z.jsonl"
 SYNTHETIC = "session-2026-12-25T01-02-03-456Z.jsonl"
@@ -43,7 +48,7 @@ def full_recording() -> list[dict]:
     trace["data"] = {"map": "forest", "worst": "sim", "rows": [
         "sim        0.05ms   max 0.70     0 fill    0 img   0.00Mpx",
         "bodies    12.34ms   max 56.78   10 fill    4 img   1.25Mpx"]}
-    ability = recording.event("ULTIMATE_FIRED") | {"data": {"kind": "rain"}}
+    ability = recording.event("PICKUP_TAKEN") | {"data": {"kind": "shield"}}
     recording.beat("WEAPON_FIRED", "CROW_KILLED", trace, ability, kills=1)
     recording.beat("SKELETON_KILLED", state="boss_fight", boss="crowking")
     recording.beat("BOSS_DEATH_START", boss="bone_colossus")
@@ -79,7 +84,7 @@ def both(tmp_path, monkeypatch):
     cids = frozenset(r["cid"] for records in originals.values() for r in records)
     # An import refuses a fixture. This test puts one in the store and nowhere else.
     monkeypatch.setattr(recordings, "fixture_cids", lambda con: set())
-    recordings.import_folder(FolderStore(tmp_path / "store"), KEY, source, cids)
+    recordings.import_folder(FolderStore(tmp_path / "store"), KEY, source, cids, NAMES)
     return (published(tmp_path / "raw", monkeypatch, LOCAL | originals),
             published(tmp_path / "stored", monkeypatch, LOCAL,
                       (tmp_path / "store" / "recordings-*.parquet").as_posix()))

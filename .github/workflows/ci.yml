@@ -43,8 +43,10 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      # Only what scripts/recordings.py imports, because this job holds the two
+      # secrets. requirements.txt has the versions.
       - name: Install
-        run: pip install -r requirements.txt
+        run: pip install $(grep -E '^(duckdb|PyYAML)[=<>]' requirements.txt)
 
       # A missing secret or a server that does not answer fails this job, which
       # turns the run red. The next job still builds the site, from the recordings
@@ -73,6 +75,7 @@ jobs:
     # Without a status function here, a failed or skipped fetch would skip this job.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -101,8 +104,8 @@ jobs:
 
       # demo.sh holds the gate list, so CI and a local check cannot drift apart.
       # After the build, never before it. test_gold.py and test_export.py read
-      # the published Parquet and skip when it is missing, so a run before the
-      # build reports green with 56 tests that never ran.
+      # the published Parquet and skip when it is missing. In a workflow a skip
+      # fails, so a run before the build is red.
       - name: Checks and tests
         run: ./demo.sh check
 
@@ -160,6 +163,7 @@ jobs:
     # this job although the site is built and tested.
     if: ${{ !cancelled() && needs.test.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # GitHub Pages needs both. A free personal plan also needs the repository
     # to be public: until then this job fails and the test job still passes.
     permissions:

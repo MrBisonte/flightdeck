@@ -29,7 +29,7 @@ unconfirmed, so the next job copies it again and replaces its rows.
 | `python scripts/recordings.py fetch` | Copies each closed recording that has no copy |
 | `python scripts/recordings.py delete CODE` | Removes the recording with this code from the store, and blocks the code |
 | `python scripts/recordings.py pull warehouse/store` | Copies the public store to this computer. `./demo.sh build` then reads it |
-| `python scripts/recordings.py import DIR --ids FILE` | Adds the page loads that FILE names from the local logs in DIR. It refuses one that `fixtures/raw` holds |
+| `python scripts/recordings.py import DIR --ids FILE` | Adds the page loads that FILE names from the local logs in DIR, by the same rules as `fetch`. It refuses one that `fixtures/raw` holds |
 
 `--store DIR`, before the command, uses a local folder in place of the Releases.
 Without it, the commands need `gh` and its login.
@@ -62,6 +62,9 @@ recording with a blocked code. It does confirm it, so the server deletes the fil
 after 30 days. Each fetch also removes any row with a blocked code, which finishes a
 delete that stopped half way.
 
+A delete can run while a fetch runs. The fetch reads `deleted.parquet` again before
+each write to the store and before it confirms, so the delete wins.
+
 The site shows a deleted recording until its next build. Run
 `gh workflow run ci.yml` to build it now.
 
@@ -91,18 +94,38 @@ record under the schema in `pipeline/00_raw.sql` and builds a new one, by type.
 
 | In the recording | In the store |
 |---|---|
-| A name: a state, a map, a game event | The name, when the `wire_name` rule of the pipeline accepts it. If not, `withheld` |
-| A number, true or false | The same value. Infinity and NaN become null |
+| A name of the game: a state, a mode, a map, a hero, a boss, an alarm class, a game event | The name, when a list has it. If not, `withheld` |
+| A tag of the debug data: a record kind, a tab state, a trace level, the level, source and code of a log line, a key | The same rule |
+| A number | The same value inside the range of its field. Outside it, null. Infinity and NaN are in no range |
+| True or false | The same value |
 | `cid` | The same hash as `page_load` |
 | `build` | The build id, by the `build_name` rule |
 | `ua` | The browser family |
 | `href` | The origin and `/`, when [origins.csv](../fixtures/reference/origins.csv) lets it publish. A withheld local origin becomes `http://localhost/`, and one that no row names becomes `http://masked.invalid/` |
-| `msg`, `stack` | `withheld` |
+| `msg`, `stack`, and any text field with no rule | `withheld` |
 | The message of a trace | `120 frames`, built again from its number |
 | A log message of any other source but the game's event bus | `withheld` |
-| `events.data.kind` | A name, by the same rule |
-| `events.data.rows` of a trace | Each row, built again from its span and its numbers. A row that does not parse is dropped |
+| `events` | The first 401 entries, one more than the largest cap of the contract. So the pipeline still quarantines a record over the cap |
+| `events.data.kind` of a game event | A name, by the rule for a name |
+| `events.data.rows` of a trace | One row for each span at most, built again from its span and its numbers. A row that does not parse, or that has a number outside its range, is dropped |
+| `blockers.heldKeys` | Each key once, in the order of the alphabet, 16 at most |
+| `trace.spans` | The entries whose key is a span of the contract |
 | Any other key of `events.data`, and a field the raw layer does not name | Dropped. The job prints its name, never its value |
+
+A name comes from one of three lists.
+
+| List | Holds |
+|---|---|
+| `contracts/game_schema.json` and `contracts/flight_log.yml` | What the pipeline knows |
+| The game's own `schema/flight-log.json`, read at the start of each run | What the game has today. So a hero that the game added is kept, and the pipeline flags it as an unknown value until the contract has it |
+| `GAME_SOURCE` in [recording_rules.py](../scripts/recording_rules.py) | The names with no list in the game's schema: the tags of a log line, the kinds of an event, the keys |
+
+The pipeline flags `withheld` as an unknown value, so a record with a word of a
+stranger stays, and the contract counts it.
+
+`LIMITS` in the same file has the range of each number. A range is wider than any real
+run. A false number inside its range is still stored: the job cannot tell a believable
+false score from a real one.
 
 `tests/test_store_equals_raw.py` builds the warehouse from the same recordings twice,
 once from the raw files and once from the store. Every published relation is equal,
@@ -144,6 +167,7 @@ quarantines it.
 |---|---|---|
 | New recordings | Green | Shows them |
 | A secret is missing, or the server does not answer | Red, with the cause on its page | Builds from the stored recordings |
+| The game's schema cannot be read | Red. The job copies and confirms nothing, and the next run tries again | Builds from the stored recordings |
 | The Releases cannot be read | Red | Stays as it was |
 | The game names a value the contract does not have | Red, with each value | Builds. The pipeline flags the value |
 | Pull request or push | Reads the public store. Has no secret and copies nothing | A push to `main` deploys |
