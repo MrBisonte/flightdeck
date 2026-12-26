@@ -31,5 +31,5 @@ test("the button text reads in each state", () => {
 });
 
 test("every chart mark stands out from every ground", () => {
-  for (const mark of ["crow", "skeleton", "bolt", "ice"]) for (const ground of GROUNDS) atLeast(3, mark, ground);
+  for (const mark of ["crow", "skeleton", "soldier", "bolt", "ice", "fight-won", "fight-lost"]) for (const ground of GROUNDS) atLeast(3, mark, ground);
 });

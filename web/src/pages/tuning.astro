@@ -14,7 +14,7 @@ import { lanes } from "../lib/tuning.ts";
 import { url } from "../lib/site.ts";
 
 const {
-  rule, opening, play, versions, heroes, heroes_headline, hero_versions,
+  rule, opening, play, versions, heroes, heroes_headline, hero_versions, hero_versions_absent,
   bosses, bosses_headline, fight_lengths, faults, faults_headline,
 } = await loadQueries("tuning");
 
@@ -29,18 +29,24 @@ const WINS = { key: "boss_defeated_pct", label: "Boss fights won", digits: 0, un
 
 const { floors, height } = lanes(fight_lengths.rows);
 const blocks: Row[] = fight_lengths.rows.map((r) => ({ ...r, floor: floors.find((f) => f.boss === r.boss)!.floor + Number(r.place) - 1 }));
+/** Where the step "or more" starts, when a fight is in it. */
+const longest = fight_lengths.rows.find((r) => String(r.length_text).endsWith("or more"));
+const last = longest ? Number(longest.from_s) : null;
 const drawLengths: Draw = (size) => ({
   height: 64 + height * 15,
   marginLeft: size === "wide" ? 120 : 98,
   marginRight: 14,
   marginBottom: 44,
-  x: { label: "Seconds with the clock running", grid: true, zero: true, ticks: size === "wide" ? 10 : 4 },
+  x: {
+    label: "Seconds with the clock running", grid: true, zero: true, tickFormat: (s: number) => (s === last ? `${s}+` : `${s}`),
+    ticks: last === null ? (size === "wide" ? 10 : 4) : [0, last / 4, last / 2, (3 * last) / 4, last],
+  },
   y: { axis: null, domain: [0, height] },
   marks: [
     Plot.rect(blocks, {
       x1: "from_s", x2: "to_s", y1: "floor", y2: (d) => Number(d.floor) + 1, inset: 1,
-      fill: { value: (d) => (d.winner === "hero" ? "var(--crow)" : "var(--skeleton)"), scale: null },
-      title: (d) => `${d.boss}, ${d.from_s} to ${d.to_s} s, the ${d.winner} won`,
+      fill: { value: (d) => (d.winner === "hero" ? "var(--fight-won)" : "var(--fight-lost)"), scale: null },
+      title: (d) => `${d.boss}, ${d.length_text}, the ${d.winner} won`,
     }),
     // A mark that does not need colour. The mouse reads the block under it.
     Plot.dot(blocks.filter((d) => d.winner === "boss"), {
@@ -111,19 +117,19 @@ const drawLengths: Draw = (size) => ({
       />
       <Sql query={heroes} />
     )}
-    {groups > 1 && hero_versions.rows.length > 0 && (
+    {groups > 1 && hero_versions.rows.length > 0 && (<>
       <h3>The same hero in each version</h3>
       <p class="lede">The mix of heroes can differ between versions. To see a change in balance, compare a hero with itself.</p>
       <RateTable
         query={hero_versions}
         group="hero"
-        narrow="scroll"
         caption="Each hero in the newest groups of recordings"
         name={{ key: "hero", label: "Hero", note: "build" }}
         columns={[RUNS, KILLS, HITS, DEATHS, WINS]}
       />
+      {hero_versions_absent.rows.length > 0 && <p class="dim"><Num from={hero_versions_absent} column="sentence" /></p>}
       <Sql query={hero_versions} />
-    )}
+    </>)}
   </Band>
 
   <Band ground="plain" id="bosses">
@@ -136,8 +142,8 @@ const drawLengths: Draw = (size) => ({
         name={{ key: "boss", label: "Boss", note: "about" }}
         columns={[
           { key: "fights", label: "Fights", sample: "fight_sample" },
-          { key: "boss_won_pct", label: "Boss won", digits: 0, unit: "%", bar: "share", note: "boss_won_of", sample: "fight_sample", color: "--skeleton" },
-          { key: "hero_won_pct", label: "Hero won", digits: 0, unit: "%", bar: "share", note: "hero_won_of", sample: "fight_sample" },
+          { key: "boss_won_pct", label: "Boss won", digits: 0, unit: "%", bar: "share", note: "boss_won_of", sample: "fight_sample", color: "--fight-lost" },
+          { key: "hero_won_pct", label: "Hero won", digits: 0, unit: "%", bar: "share", note: "hero_won_of", sample: "fight_sample", color: "--fight-won" },
           { key: "unresolved", label: "Unresolved" },
           { key: "median_s", label: "Median length", digits: 0, unit: "s", note: "longest_text", sample: "length_sample" },
         ]}
@@ -150,7 +156,11 @@ const drawLengths: Draw = (size) => ({
         title="How long a fight lasts, one block per finished fight"
         alt="Blocks on a scale of seconds, one pile per boss. Each block is a finished fight. A dark dot marks a fight the boss won."
         draw={drawLengths}
-        legend={[{ label: "Hero won", color: "--crow" }, { label: "Boss won, with a dot", color: "--skeleton" }]}
+        columns={[
+          { key: "boss", label: "Boss" }, { key: "length_text", label: "Length" },
+          { key: "winner", label: "Winner" }, { key: "place", label: "Block in the pile" },
+        ]}
+        legend={[{ label: "Hero won", color: "--fight-won" }, { label: "Boss won, with a dot", color: "--fight-lost" }]}
       />
       <p class="lede dim">The chart shows the <Num from={rule} column="newest_fights" /> newest finished fights of each boss. A pause does not count.</p>
     )}

@@ -159,6 +159,12 @@ describe("the built site", () => {
     }
   });
 
+  test("the numbers of a chart have headings that a person wrote", () => {
+    for (const page of pages) for (const head of page.tags.filter((t) => t.name === "th" && inside(t.outside, "figure"))) {
+      assert.match(head.text, /^[A-Z]/, `/${page.path}: the heading "${head.text}" is a column name`);
+    }
+  });
+
   test("no page has a number that a person typed", () => {
     for (const page of pages) for (const { text, outside } of page.texts) {
       if (!/\d/.test(text) || !inside(outside, "main") || inside(outside, "pre", "svg", "textarea")) continue;
@@ -196,7 +202,7 @@ describe("the built site", () => {
     for (const page of pages) for (const chart of page.tags.filter((t) => t.name === "figure")) {
       const parts = page.tags.filter((t) => t.outside.includes(chart));
       const drawings = parts.filter((t) => t.name === "svg" && t.attributes.role === "img");
-      assert.equal(drawings.length, 2, `/${page.path}`);
+      assert.equal(drawings.length, 3, `/${page.path}`);
       assert.ok(drawings.every((d) => d.attributes["aria-label"]), `/${page.path}`);
       assert.ok(parts.some((t) => t.name === "table"), `/${page.path}`);
     }

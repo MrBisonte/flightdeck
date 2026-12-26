@@ -74,13 +74,14 @@ test("one is singular and none is a phrase", async () => {
     [["0 of 1 run", "0 of 1 fight", "and 1 alarm"], ["no runs", "no fights", "and 1 alarm"]]);
 });
 
-test("a hero nobody played is listed, and a version without the hero has a row", async () => {
+test("a hero nobody played is listed, and a version without the hero is named in one sentence", async () => {
   const q = await over({
-    build_summary: all(version("a", 1, 2), version("b", 2, 1)),
+    build_summary: all(version("a", 1, 2), version("b", 2, 1), version("c", 3, 0)),
     build_hero_balance: all(hero("every build", "archer", 2), hero("every build", "knight", 0), hero("a", "archer", 2)),
   });
   assert.deepEqual(q.heroes!.rows.map((r) => [r.hero, r.deaths_of]), [["archer", "0 of 2 runs"], ["knight", "no runs yet"]]);
-  assert.deepEqual(q.hero_versions!.rows.map((r) => [r.hero, r.build, r.runs, r.deaths_of]), [["archer", "a", 2, "0 of 2 runs"], ["archer", "b", 0, "no runs"]]);
+  assert.deepEqual(q.hero_versions!.rows.map((r) => [r.hero, r.build, r.runs, r.deaths_of]), [["archer", "a", 2, "0 of 2 runs"]]);
+  assert.deepEqual(q.hero_versions_absent!.rows, [{ sentence: "Not played: archer in b." }]);
   assert.equal(q.heroes_headline!.rows[0]!.headline, "0 of 2 heroes have 10 runs or more");
 });
 
@@ -93,16 +94,22 @@ test("an unresolved fight counts as a fight and has no length", async () => {
   assert.deepEqual([boss, about, fights, boss_won_pct, hero_won_pct, unresolved, median_s, longest_text],
     ["ice king", "not in the contract", 3, 33.3, 33.3, 1, 20, "longest 30 s"]);
   assert.deepEqual(q.fight_lengths!.rows.map((r) => [r.winner, r.from_s, r.to_s, r.place]), [["hero", 10, 15, 1], ["boss", 30, 35, 1]]);
+  assert.deepEqual(q.fight_lengths!.rows.map((r) => r.length_text), ["10 to 15 s", "30 to 35 s"]);
 });
 
-test("fights of about the same length stand on each other, and a long fight makes the steps longer", async () => {
+test("fights of about the same length stand on each other, and long fights make the steps longer", async () => {
   const lengths = async (...seconds: number[]) => {
     const q = await over({ fact_boss_encounter: all(...seconds.map((s, i) => fight("minotaur", i, "died", s))) });
     return q.fight_lengths!.rows.map((r) => [r.from_s, r.to_s, r.place]);
   };
   assert.deepEqual(await lengths(11, 14.9, 15), [[10, 15, 1], [10, 15, 2], [15, 20, 1]]);
-  assert.deepEqual(await lengths(1, 100), [[0, 10, 1], [100, 110, 1]]);
+  assert.deepEqual(await lengths(100, 110), [[100, 110, 1], [110, 120, 1]]);
   assert.deepEqual(await lengths(9000), [[9000, 9600, 1]]);
+});
+
+test("one very long fight goes in the last step and does not stretch the others", async () => {
+  const q = await over({ fact_boss_encounter: all(...[...Array(19).fill(12), 700].map((s, i) => fight("minotaur", i, "died", s))) });
+  assert.deepEqual(q.fight_lengths!.rows.slice(-2).map((r) => [r.from_s, r.to_s, r.length_text, r.place]), [[10, 15, "10 to 15 s", 19], [100, 105, "100 s or more", 1]]);
 });
 
 test("each boss gets a lane as high as its largest pile", () => {

@@ -38,6 +38,14 @@ test("a chart is SVG text with its alternative text, marks and escaped labels", 
   assert.match(svg, />a &amp; &lt;b&gt;</);
 });
 
+test("a chart has a drawing for a wide page, a card and a phone", () => {
+  const widths = (["wide", "middle", "narrow"] as const).map((size) => {
+    const svg = drawChart(size, () => ({ marks: [Plot.ruleX([0])] }), "x");
+    return Number(/ width="(\d+)"/.exec(svg)?.[1]);
+  });
+  assert.deepEqual(widths, [880, 480, 330]);
+});
+
 test("a chart keeps the inline style a page asks for", () => {
   const svg = drawChart("wide", () => ({ style: { fontSize: "18px" }, marks: [Plot.ruleX([0])] }), "x");
   assert.match(svg, /style="font-size:18px"/);

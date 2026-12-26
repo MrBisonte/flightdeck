@@ -52,8 +52,7 @@ const anyRuns = Number(cell(total, "runs")) > 0;
 <style>
   .crow { background: var(--crow); }
   .skeleton { background: var(--skeleton); }
-  /* No token for soldiers exists. This one is distinct from the other two for a colour blind reader. */
-  .soldier { background: #c0587e; }
+  .soldier { background: var(--soldier); }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 16px; font-size: 16px; }
   .legend i { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -1px; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 16px; font-variant-numeric: tabular-nums; }
@@ -84,7 +83,7 @@ const anyRuns = Number(cell(total, "runs")) > 0;
     tbody tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0 14px; }
     tbody th, td { height: auto; width: auto; padding: 0; }
     .kinds { grid-column: 1 / -1; grid-row: 2; padding: 4px 0 6px; }
-    .kills { align-self: center; font-size: 20px; }
+    .kills { width: auto; align-self: center; font-size: 20px; }
     .kills::after { content: " kills"; font-size: 16px; font-weight: 400; }
     .time { width: auto; text-align: left; grid-row: 3; }
     td.end { width: auto; grid-row: 3; text-align: right; padding: 0; }

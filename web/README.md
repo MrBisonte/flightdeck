@@ -60,7 +60,7 @@ Keep arithmetic in SQL. A page only shows a result.
 | `Num` | One value in a sentence: `<Num from={runs} column="kills" row={0} />` |
 | `Stat` | One large value with a label |
 | `BigNumber` | One whole number in the title lettering |
-| `DataTable` | The rows of a query. `columns` picks, orders and names them |
+| `DataTable` | The rows of a query. `columns` picks, orders and names them. On a phone the first column stays in view |
 | `Chart` | An Observable Plot drawing, with its numbers and its SQL |
 | `Sql` | The SQL of a query, folded, with the run button |
 | `SqlBox` | The run button for your own element with `data-sql`, for example a `<textarea>` |
@@ -75,7 +75,8 @@ The colours are in `src/styles/tokens.css`. Trust and Tuning use the `plain` gro
 
 ## Charts
 
-`Chart` calls `draw(size)` two times, for `wide` and `narrow`. It shows the one that fits.
+`Chart` calls `draw(size)` three times, for `wide`, `middle` and `narrow`. It shows the one that fits.
+`columns` gives each column of the numbers table a heading that a person can read.
 
 - Give a colour as a token, for example `fill: "var(--crow)"`.
 - Text is 14 pixels, so set `marginLeft` and `marginBottom` for the labels.
@@ -105,6 +106,7 @@ Put it under `public/duckdb-extensions/<version>/wasm_eh/`. `npm test` fails whi
 | Item | Origin | Licence |
 |---|---|---|
 | `src/assets/sprites.svg`, `src/assets/tiles/*.png` | The drawing code of [Crow Archer](https://github.com/MrBisonte/crow-archer) | MIT, same author as this repository |
+| `dark_archer`, `dark_knight` in `src/assets/sprites.svg` | Standing poses put together from the drawings of the archer, the knight and the two beaten bosses. The game has other ones | MIT |
 | `src/lib/lettering.ts` | The title screen of Crow Archer. The digits follow the same style | MIT |
 | Type | Fonts of the reader's system | No font file in the site |
 | `parquet.duckdb_extension.wasm` | [DuckDB](https://github.com/duckdb/duckdb) 1.4.3 | MIT |

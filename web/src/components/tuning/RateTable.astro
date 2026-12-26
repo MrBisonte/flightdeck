@@ -6,14 +6,10 @@
 import Num from "../Num.astro";
 import TooFew from "./TooFew.astro";
 import { barScale, barWidth } from "../../lib/tuning.ts";
-import type { NumberFormat } from "../../lib/format.ts";
-import { cell, type Query } from "../../lib/queries.ts";
+import { cell, type Column as TableColumn, type Query } from "../../lib/queries.ts";
 
-interface Column extends NumberFormat {
-  key: string;
-  label: string;
-  /** The column with the text under the value. It stands alone when there is no value. */
-  note?: string;
+/** The text of `note` stands alone when there is no value. */
+interface Column extends TableColumn {
   /** The column that says `too few`, `enough` or `none` for this value. */
   sample?: string;
   /** Draws a bar: `share` is out of 100, `rate` is out of the largest value in the column. */
@@ -30,17 +26,13 @@ interface Props {
   columns: Column[];
   /** The column whose equal values belong together, for example `hero`. */
   group?: string;
-  /** On a phone, `cards` stacks each row. `scroll` keeps the columns in a box that scrolls, for many rows to compare. */
-  narrow?: "cards" | "scroll";
 }
-const { query, caption, name, columns, group, narrow = "cards" } = Astro.props;
-const region = narrow === "scroll" ? { tabindex: 0, role: "region", "aria-label": caption } as const : {};
+const { query, caption, name, columns, group } = Astro.props;
 const scales = columns.map((c) => (c.bar ? barScale(query, c.key, c.bar) : 0));
 const tagged = new Set(columns.filter((c, i) => c.sample && columns.findIndex((d) => d.sample === c.sample) === i));
 const isFew = (c: Column, row: number) => c.sample !== undefined && cell(query, c.sample, row) === "too few";
 const startsGroup = (row: number) => group !== undefined && row > 0 && cell(query, group, row) !== cell(query, group, row - 1);
 ---
-<div class={narrow} {...region}>
 <table class="rates" role="table" data-query={query.id}>
   <caption>{caption}</caption>
   <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{name.label}</th>{columns.map((c) => <th scope="col" role="columnheader">{c.label}</th>)}</tr></thead>
@@ -69,7 +61,6 @@ const startsGroup = (row: number) => group !== undefined && row > 0 && cell(quer
     ))}
   </tbody>
 </table>
-</div>
 <style>
   .rates { width: 100%; margin-top: 20px; border-collapse: collapse; font-size: 16px; line-height: 1.4; font-variant-numeric: tabular-nums; }
   caption { text-align: left; color: var(--bone-dim); padding-bottom: 8px; }
@@ -90,16 +81,14 @@ const startsGroup = (row: number) => group !== undefined && row > 0 && cell(quer
   .track.share { background: linear-gradient(var(--line) 0 0) 0 100% / 100% 1px no-repeat; }
   i { display: block; height: 10px; background: var(--ink); }
   i.few { background: none; box-shadow: inset 0 0 0 2px var(--ink); }
-  .scroll { margin-top: 0; }
   @media (max-width: 1160px) { .tag { display: block; } }
   @media (max-width: 960px) {
-    .scroll tbody th { position: sticky; left: 0; background: var(--title); min-width: 116px; max-width: 116px; padding-right: 10px; }
-    .scroll .track { min-width: 90px; }
-    .cards :is(table, caption, tbody) { display: block; }
-    .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .cards tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 18px; padding: 14px 0 18px; }
-    .cards tbody th { grid-column: 1 / -1; }
-    .cards tbody :is(th, td) { padding: 0; min-width: 0; white-space: normal; }
-    .cards td::before { content: attr(data-label); display: block; color: var(--bone-dim); font-size: 15px; }
+    /* A phone has no room for the columns, so each row is a block with the headings inside it. */
+    .rates, caption, tbody { display: block; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 18px; padding: 14px 0 18px; }
+    tbody th { grid-column: 1 / -1; }
+    tbody :is(th, td) { padding: 0; min-width: 0; white-space: normal; }
+    td::before { content: attr(data-label); display: block; color: var(--bone-dim); font-size: 15px; }
   }
 </style>

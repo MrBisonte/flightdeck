@@ -4,7 +4,7 @@ import Sprite from "../Sprite.astro";
 
 interface Props {
   count: number;
-  /** `bolt` is a shot of the wizard. The others lie down, because the hero killed them. */
+  /** `bolt` is a magic bolt of the wizard. The others lie down, because the hero killed them. */
   kind: "bolt" | "crow" | "skeleton" | "soldier";
 }
 const { count, kind } = Astro.props;

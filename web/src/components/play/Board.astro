@@ -8,12 +8,14 @@ interface Props {
   boards: Query;
   /** The value of the column `board`. */
   board: string;
-  /** What the bar means. */
+  /** What the score leaves out, or counts. */
   note: string;
+  /** `bars` when more is better. A short bar would hide the best run where less is better, so `places` has none. */
+  compare: "bars" | "places";
   /** The sentence for a ranking with no run. */
   empty: string;
 }
-const { boards, board, note, empty } = Astro.props;
+const { boards, board, note, compare, empty } = Astro.props;
 const rows = boards.rows.map((r, index) => ({ ...r, index })).filter((r) => (r as Record<string, unknown>).board === board) as ({ index: number } & Query["rows"][number])[];
 ---
 <article class="card">
@@ -27,7 +29,7 @@ const rows = boards.rows.map((r, index) => ({ ...r, index })).filter((r) => (r a
           <span class="face"><Fighter who={String(r.hero_key)} pose="portrait" /></span>
           <div>
             <p class="score"><Num from={boards} column="score_text" row={r.index} /></p>
-            <div class="bar" style={`width:${r.bar_pct}%`}></div>
+            {compare === "bars" && <div class="bar" style={`width:${r.bar_pct}%`}></div>}
             <p class="dim"><Num from={boards} column="hero" row={r.index} />, <Num from={boards} column="about" row={r.index} /></p>
           </div>
         </li>

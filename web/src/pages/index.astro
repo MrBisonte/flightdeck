@@ -12,7 +12,7 @@ const q = await loadQueries("home");
 <Base title="Home" description="Telemetry from the browser game Crow Archer, checked against a contract and turned into tables you can query.">
   <Title feed={q.feed} />
   <Road records={q.records} refusals={q.refusals} />
-  <Caught shots={q.wizard_shots} counter={q.kill_counter} kills={q.kills_by_kind} bossTotal={q.boss_total} bosses={q.bosses} />
+  <Caught bolts={q.wizard_bolts} counter={q.kill_counter} kills={q.kills_by_kind} bossTotal={q.boss_total} bosses={q.bosses} />
   <Runs runs={q.runs} total={q.run_total} />
   <Heroes heroes={q.heroes} total={q.hero_total} />
 </Base>

@@ -33,7 +33,8 @@ before(async () => {
     ('srv_missing', 'landed', 2, 0.2), ('a_rule_of_tomorrow', 'landed', 1, 0.1)
   ) t (reason, relation, records, landed_pct)`);
   await publish("clock_skew", `SELECT * FROM (VALUES ('local', 3::BIGINT, 7200000::BIGINT), ('elsewhere', -10800000, 1000)) t (origin_kind, skew_min_ms, skew_max_ms)`);
-  await publish("loss_accounting", "SELECT NULL::DOUBLE AS events_received, NULL::DOUBLE AS events_lost_by_id_gap");
+  await publish("loss_accounting", "SELECT NULL::DOUBLE AS events_received, NULL::DOUBLE AS events_lost_by_id_gap, NULL::BIGINT AS peak_events_in_one_beat, 400::BIGINT AS cap_events_per_beat, NULL::DOUBLE AS peak_pct_of_cap");
+  await publish("kill_reconciliation", "SELECT * FROM (VALUES (1200, 1200, true), (3, 4, false)) t (counter_kills, event_kills, agrees)");
   await publish("fetch_status", "SELECT NULL::TIMESTAMPTZ AS last_success_at, NULL::INTEGER AS recordings_copied, NULL::INTEGER AS recordings_refused");
   await publish("fact_run", "SELECT 'r' AS run_id, 'archer' AS character_key, 0 AS kill_events, 0.0 AS duration_s, 0.0 AS sim_active_s, 0::BIGINT AS started_srv WHERE false");
   await publish("run_pulse", "SELECT 'r' AS run_id, 0::BIGINT AS srv, 0.0 AS played_s, 0.0 AS held_s WHERE false");
@@ -42,8 +43,8 @@ after(() => rm(curated, { recursive: true, force: true }));
 
 test("a silence has one cause, and an unknown tab state alone explains nothing", async () => {
   const { rows } = await run("silences");
-  assert.deepEqual(rows.map((r) => r.silences), [1, 1, 2, 3], "a page that opens after a page that said no goodbye explains nothing");
-  assert.deepEqual(rows[3], { cause: "No explanation", silences: 3, under_half_a_minute: 0, about_a_minute: 1, up_to_ten_minutes: 1, up_to_an_hour: 0, over_an_hour: 1 });
+  assert.deepEqual(rows.map((r) => r.silences), [3, 2, 1, 1], "a page that opens after a page that said no goodbye explains nothing");
+  assert.deepEqual(rows[0], { cause: "No explanation", silences: 3, under_half_a_minute: 0, about_a_minute: 1, up_to_ten_minutes: 1, up_to_an_hour: 0, over_an_hour: 1, longest: "2.0 h" });
   for (const r of rows) {
     const cells = ["under_half_a_minute", "about_a_minute", "up_to_ten_minutes", "up_to_an_hour", "over_an_hour"].map((c) => Number(r[c]));
     assert.equal(cells.reduce((a, b) => a + b), r.silences, String(r.cause));
@@ -60,7 +61,7 @@ test("the chart and the pipeline count the same silences", async () => {
   const { silences } = await loadQueries("trust");
   const facts = await runQuery("trust/facts", "SELECT gaps, unexplained_gaps FROM home_facts", PLACES.curated, duckdbCli);
   assert.equal(silences!.rows.reduce((sum, r) => sum + Number(r.silences), 0), facts.rows[0]!.gaps);
-  assert.equal(silences!.rows.at(-1)!.silences, facts.rows[0]!.unexplained_gaps);
+  assert.equal(silences!.rows[0]!.silences, facts.rows[0]!.unexplained_gaps);
 });
 
 test("a refusal reason that the page does not know still gets a sentence", async () => {
@@ -75,8 +76,13 @@ test("a clock ahead and a clock behind do not cancel, and the difference has a u
     [["A local test server", "10 ms", "2.0 hours"], ["An address that is not in the list", "1.0 s", "3.0 hours"]]);
 });
 
+test("the two counts of crows stand side by side, and a difference is not hidden", async () => {
+  assert.deepEqual((await run("counter")).rows, [{ sum: "1,203 on the screen ≠ 1,204 in the events", runs: 2, equal_runs: 1 }]);
+});
+
 test("a build with no event, no run and no copy still answers", async () => {
-  assert.deepEqual((await run("losses")).rows, [{ received: 0, lost: "No number is missing." }]);
+  assert.deepEqual((await run("losses")).rows, [{ received: 0, lost_events: 0, lost_word: "events are missing" }]);
+  assert.equal((await run("busiest")).rows.length, 0);
   assert.match(String((await run("copy_job")).rows[0]!.last_copy), /no copy from the game server/);
   assert.equal((await run("one_run")).rows.length, 0);
   assert.equal((await run("clock_lanes")).rows.length, 0);
