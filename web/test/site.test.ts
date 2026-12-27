@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { extname, join } from "node:path";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { gzipSync } from "node:zlib";
+import { preview } from "astro";
 import { chromium } from "playwright-core";
 import { BASE as base } from "../src/lib/base.ts";
 import { MOVED } from "../src/lib/moved.ts";
 import { loadQueries, type Query } from "../src/lib/queries.ts";
 import { read, type Tag } from "./html.ts";
-
-/** The browser refuses a page, a script or an engine that comes with another type. */
-const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".wasm": "application/wasm" };
 
 /** The most a first view may weigh, compressed. */
 const LIMIT = 500_000;
@@ -205,21 +201,15 @@ describe("the built site", () => {
   });
 
   test("a reader presses Run on Explore, and the browser shows the rows", { timeout: 120_000 }, async (t) => {
-    const server = createServer((request, response) => {
-      const file = join(out, decodeURI(new URL(request.url!, "http://x").pathname).slice(base.length));
-      const found = existsSync(file) && statSync(file).isDirectory() ? join(file, "index.html") : file;
-      if (!existsSync(found)) return void response.writeHead(404).end();
-      response.writeHead(200, { "content-type": TYPES[extname(found)] ?? "application/octet-stream" }).end(readFileSync(found));
-    });
-    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
-    t.after(() => server.close());
+    const server = await preview({ outDir: out, server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
+    t.after(() => server.stop());
     // The Chrome of this computer. CHROME_PATH names another one.
     const { CHROME_PATH } = process.env;
     const browser = await chromium.launch(CHROME_PATH ? { executablePath: CHROME_PATH } : { channel: "chrome" });
     t.after(() => browser.close());
 
     const page = await browser.newPage();
-    const own = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const own = `http://127.0.0.1:${server.port}`;
     const faults: string[] = [];
     page.on("pageerror", (error) => faults.push(String(error)));
     page.on("request", (r) => { if (!r.url().startsWith(own) && !/^(blob|data):/.test(r.url())) faults.push(`asks another host: ${r.url()}`); });

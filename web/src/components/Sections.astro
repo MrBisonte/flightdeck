@@ -2,7 +2,7 @@
 /** Links to the sections of a long page. */
 interface Props {
   /** The address of each section and its short name, in page order. */
-  sections: readonly (readonly [id: string, label: string])[];
+  sections: [id: string, label: string][];
 }
 const { sections } = Astro.props;
 ---

@@ -108,7 +108,7 @@ ORDER BY run_id, seq;
 -- The author throws this error by hand to prove that the recorder catches one. It is
 -- a real record, so it stays in every count of records, and it is no fault of the game.
 CREATE OR REPLACE MACRO is_self_test(message) AS
-    message = 'Uncaught Error: flight-recorder self-test';
+    message IS NOT DISTINCT FROM 'Uncaught Error: flight-recorder self-test';
 
 -- One row per version. page_loads sums to warehouse_manifest.sessions. errors counts
 -- each error record, and self_tests says how many of them are the author's test.
@@ -254,7 +254,7 @@ WITH incidents AS (
     FROM alarms
 )
 SELECT b.build, b.build_seq, i.incident, i.what, i.location,
-       i.incident = 'error' AND coalesce(is_self_test(i.what), false)  AS self_test,
+       is_self_test(i.what)                                            AS self_test,
        CAST(count(*) AS INTEGER)                                       AS times,
        CAST(count(DISTINCT (i.session_id, i.page_load_seq)) AS INTEGER) AS page_loads,
        min(i.srv) AS first_srv,

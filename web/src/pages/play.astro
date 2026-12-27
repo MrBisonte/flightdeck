@@ -32,10 +32,6 @@ const soldiers = q.top_runs.rows.some((r) => Number(r.soldier_kills) > 0);
 
 const SKULL = pixels(["..#####..", ".#######.", "#########", "#..###..#", "#..###..#", "####.####", ".#######.", "..#.#.#.."]);
 
-const SECTIONS = [
-  ["replay", "Replay"], ["runs", "Best runs"], ["heroes", "Heroes"], ["bosses", "Bosses"], ["stages", "Maps"], ["kills", "Bursts and streaks"],
-] as const;
-
 /** What a group of kills is called, one and many. */
 type Group = "burst" | "streak";
 const MANY: Record<Group, string> = { burst: "Bursts", streak: "Streaks" };
@@ -74,7 +70,7 @@ const drawSizes = (rows: Row[], group: Group): Draw => (size) => ({
         </div>
         <p class="lede">Crow Archer is a browser game. A run starts when a player enters it, and ends with a death, a win, a return to the menu or a closed page.</p>
         <a class="go" href={LINKS.game}>Play Crow Archer</a>
-        <Sections sections={SECTIONS} />
+        <Sections sections={[["replay", "Replay"], ["runs", "Best runs"], ["heroes", "Heroes"], ["bosses", "Bosses"], ["stages", "Maps"], ["kills", "Bursts and streaks"]]} />
       </div>
     </div>
     <div class="march" aria-hidden="true">
