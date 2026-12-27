@@ -14,8 +14,7 @@ Each row carries the layer, the kind, the row count and the column list with
 types. It also carries a real sample row, plus the counts the Parquet and
 PostgreSQL copies report.
 
-> **Note.** Both CSV files predate `dim_map` and `unknown_values`, and the count of
-> 15 members in `dim_member`. A rebuild needs PostgreSQL for the third count.
+> **Note.** A rebuild needs PostgreSQL for the third count.
 
 ## What the CSV proves
 
@@ -32,7 +31,7 @@ every published relation, so the column is empty for an unpublished one.
 
 `empty` is a separate column from `verdict`, on purpose. A count that disagrees
 is always a defect. A relation with no rows is a property of the input. One
-capture holds no alarm and no error, so nine relations land empty while every
+capture holds no alarm and no error, so 16 relations land empty while every
 count still agrees.
 
 ## Both inputs
@@ -67,11 +66,11 @@ The two runs agree where they should and differ where the input differs:
 | `sessions` | 17 | 1 |
 | `spans` | 5712 | 1710 |
 | `fact_run` | 8 | 2 |
-| `dim_member` | 9 | 9 |
+| `dim_member` | 15 | 15 |
 | `alarms`, `errors` | 4, 2 | 0, 0 |
 
 `clean` plus `quarantine` equals `landed` in both, which is the whole point of
-the reconciliation. `dim_member` holds nine either way, because the reference
+the reconciliation. `dim_member` holds 15 either way, because the reference
 playbook decides that number and the telemetry does not.
 
 ## Rebuilding the screenshots

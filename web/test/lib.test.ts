@@ -38,6 +38,11 @@ test("a chart is SVG text with its alternative text, marks and escaped labels", 
   assert.match(svg, />a &amp; &lt;b&gt;</);
 });
 
+test("only the drawing has a name, because a group of marks may have none", () => {
+  const svg = drawChart("wide", () => ({ marks: [Plot.barX(rows, { x: "kills", y: "hero" }), Plot.ruleX([0])] }), "x");
+  assert.deepEqual(svg.match(/aria-label="[^"]*"/g), ['aria-label="x"']);
+});
+
 test("a chart has a drawing for a wide page, a card and a phone", () => {
   const widths = (["wide", "middle", "narrow"] as const).map((size) => {
     const svg = drawChart(size, () => ({ marks: [Plot.ruleX([0])] }), "x");

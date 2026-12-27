@@ -28,7 +28,7 @@ const { heroes, total } = Astro.props;
       <p>It runs in the browser. This link records nothing.</p>
     </div>
     <div>
-      <a class="go alt" href={`${LINKS.game}?rec=1`}>Play and publish the run</a>
+      <a class="go alt" href={LINKS.gameRecorded}>Play and publish the run</a>
       <p><b>This link records your play, and this site publishes it for everybody.</b> The game shows a notice first. The notice has the code that removes your recording.</p>
     </div>
   </div>

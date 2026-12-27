@@ -1,0 +1,26 @@
+# Weekly pull requests for new versions. One per ecosystem, so CI runs once for each.
+#
+# Python has no entry. CI installs the newest PyYAML and pytest already, and duckdb
+# changes together with the CLI in ci.yml, see tests/test_toolchain.py.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        update-types: [minor, patch]
+    ignore:
+      # Needs the Parquet extension of the same version, see web/README.md. A security
+      # update still opens a pull request.
+      - dependency-name: "@duckdb/duckdb-wasm"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

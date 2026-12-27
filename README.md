@@ -61,9 +61,10 @@ Every number is the result of a query, and the page shows that query. The build
 writes plain HTML, so a page is complete with JavaScript off.
 
 A player who adds `?rec=1` to the address of the game sees a notice and a code, and
-makes a recording. The daily copy, at 05:00 UTC, brings new recordings into a public
-store and rebuilds the site. [docs/recordings.md](docs/recordings.md) says what the
-store keeps, and how to delete a recording with its code.
+makes a recording: [Record a run](https://github.com/MrBisonte/crow-archer#record-a-run).
+The daily copy, at 05:00 UTC, brings new recordings into a public store and rebuilds the
+site. [docs/recordings.md](docs/recordings.md) says what the store keeps, and how to
+delete a recording with its code.
 
 ## Quickstart
 

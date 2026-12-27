@@ -78,7 +78,7 @@ SELECT build,
          ELSE boss_defeated || ' of ' || boss_encounters || CASE boss_encounters WHEN 1 THEN ' fight' ELSE ' fights' END
        END AS defeated_of,
        CASE WHEN boss_encounters = 0 THEN 'none' WHEN boss_encounters < min_fights THEN 'too few' ELSE 'enough' END AS fight_sample,
-       errors,
+       errors - self_tests AS errors,
        'and ' || alarms || CASE alarms WHEN 1 THEN ' alarm' ELSE ' alarms' END AS alarms_text
 FROM newest, rule
 ORDER BY build_seq
@@ -272,9 +272,10 @@ WITH faults AS (
            coalesce(sum(times) FILTER (WHERE what = 'withheld'), 0) AS unnamed,
            coalesce(sum(times), 0) AS times
     FROM build_incidents
+    WHERE NOT self_test
 ),
 newest AS (
-    SELECT build, errors, alarms, page_loads
+    SELECT build, errors - self_tests AS errors, alarms, page_loads
     FROM build_summary
     WHERE build NOT IN ('before versions', 'no hello record', 'withheld')
     ORDER BY build_seq DESC
@@ -297,9 +298,11 @@ FROM faults LEFT JOIN newest ON true
 
 -- name: faults
 SELECT i.what,
-       coalesce(i.location, CASE i.incident WHEN 'alarm' THEN 'an alarm has no file' ELSE 'file not recorded' END) AS place,
+       CASE WHEN i.self_test THEN 'the author made it, so it is not in the count'
+         ELSE coalesce(i.location, CASE i.incident WHEN 'alarm' THEN 'an alarm has no file' ELSE 'file not recorded' END)
+       END AS place,
        i.build,
-       i.incident AS kind,
+       CASE WHEN i.self_test THEN 'deliberate test' ELSE i.incident END AS kind,
        i.times,
        i.page_loads || ' of ' || s.page_loads AS page_loads_of
 FROM build_incidents i

@@ -11,6 +11,7 @@ import Fighter from "../components/play/Fighter.astro";
 import Hero from "../components/play/Hero.astro";
 import Replay from "../components/play/Replay.astro";
 import Stage from "../components/play/Stage.astro";
+import Sections from "../components/Sections.astro";
 import Sprite from "../components/Sprite.astro";
 import Sql from "../components/Sql.astro";
 import Base from "../layouts/Base.astro";
@@ -69,6 +70,7 @@ const drawSizes = (rows: Row[], group: Group): Draw => (size) => ({
         </div>
         <p class="lede">Crow Archer is a browser game. A run starts when a player enters it, and ends with a death, a win, a return to the menu or a closed page.</p>
         <a class="go" href={LINKS.game}>Play Crow Archer</a>
+        <Sections sections={[["replay", "Replay"], ["runs", "Best runs"], ["heroes", "Heroes"], ["bosses", "Bosses"], ["stages", "Maps"], ["kills", "Bursts and streaks"]]} />
       </div>
     </div>
     <div class="march" aria-hidden="true">

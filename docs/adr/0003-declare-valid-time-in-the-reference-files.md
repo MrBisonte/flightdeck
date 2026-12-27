@@ -5,7 +5,7 @@
 | Status | Accepted |
 | Date | 2026-10-02 |
 | Supersedes | ADR 0002, on where `valid_from` comes from. Its choice of which dimensions to version stands |
-| Relates to | `docs/hlad.md` section 4.3, `pipeline/22_gold.sql`, `fixtures/reference/README.md` |
+| Relates to | `docs/hlad.md` section 4.3, `pipeline/21_gold_dimensions.sql`, `fixtures/reference/README.md` |
 
 ---
 

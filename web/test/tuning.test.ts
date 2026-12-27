@@ -27,7 +27,7 @@ async function over(data: Data): Promise<Record<string, Query>> {
 
 const version = (build: string, seq: number, runs: number, fights = 0) =>
   `SELECT '${build}' AS build, ${seq} AS build_seq, 0 AS first_srv, ${runs} AS runs, 1.5 AS minutes_played, 0 AS deaths,
-    ${fights} AS boss_encounters, 0 AS boss_defeated, 0 AS errors, 1 AS alarms, 1 AS page_loads`;
+    ${fights} AS boss_encounters, 0 AS boss_defeated, 0 AS errors, 0 AS self_tests, 1 AS alarms, 1 AS page_loads`;
 const hero = (build: string, name: string, runs: number) =>
   `SELECT '${build}' AS build, 1 AS build_seq, '${name}' AS character_key, ${runs} AS runs, 1.0 AS minutes_played,
     0 AS deaths, 0 AS boss_encounters, 0 AS boss_defeated`;
@@ -55,11 +55,23 @@ test("the opening counts named versions apart from recordings that name none", a
 });
 
 test("errors without a published text are not one fault", async () => {
-  const fault = (what: string, times: number) => `SELECT 'a' AS build, 1 AS build_seq, 'error' AS incident, '${what}' AS what, NULL AS location, ${times} AS times, 1 AS page_loads`;
+  const fault = (what: string, times: number) => `SELECT 'a' AS build, 1 AS build_seq, 'error' AS incident, '${what}' AS what, NULL AS location, false AS self_test, ${times} AS times, 1 AS page_loads`;
   const headline = async (...rows: string[]) => (await over({ build_incidents: all(...rows) })).faults_headline!.rows[0]!.headline;
   assert.equal(await headline(fault("Error: x", 2), fault("Error: y", 1)), "2 different faults, seen 3 times");
   assert.equal(await headline(fault("Error: x", 2), fault("withheld", 5)), "1 known fault, and 5 errors with no published text");
   assert.equal(await headline(fault("withheld", 1)), "1 error with no published text");
+});
+
+test("the author's own test error is in the list and not in a count", async () => {
+  const incident = (what: string, selfTest: boolean) => `SELECT 'a' AS build, 1 AS build_seq, 'error' AS incident, '${what}' AS what, ${selfTest} AS self_test, 1 AS times, 1 AS page_loads`;
+  const q = await over({
+    build_summary: version("a", 1, 1).replace("0 AS errors, 0 AS self_tests", "2 AS errors, 1 AS self_tests"),
+    build_incidents: all(incident("Error: x", false), incident("Error: test", true)),
+  });
+  assert.equal(q.faults_headline!.rows[0]!.headline, "1 fault, seen once");
+  assert.equal(q.faults_headline!.rows[0]!.errors_text, "1 error");
+  assert.equal(q.versions!.rows[0]!.errors, 1);
+  assert.deepEqual(q.faults!.rows.map((r) => [r.what, r.kind]), [["Error: test", "deliberate test"], ["Error: x", "error"]]);
 });
 
 test("a sample is too few until it reaches the minimum", async () => {
