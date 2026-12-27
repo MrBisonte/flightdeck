@@ -3,6 +3,7 @@ import Band from "../components/Band.astro";
 import Chart from "../components/Chart.astro";
 import DataTable from "../components/DataTable.astro";
 import Num from "../components/Num.astro";
+import Sections from "../components/Sections.astro";
 import Sprite from "../components/Sprite.astro";
 import Sql from "../components/Sql.astro";
 import Stat from "../components/Stat.astro";
@@ -20,7 +21,7 @@ const {
 
 const SECTIONS = [
   ["clocks", "Clocks"], ["refused", "Refused"], ["flagged", "Flagged"], ["gaps", "Silences"], ["privacy", "Privacy"], ["method", "Method"],
-];
+] as const;
 ---
 <Base title="Trust" description="How flightdeck checks its data: refused records, clocks, silences, privacy and the tests behind each number.">
   <div class="wrap top">
@@ -29,9 +30,7 @@ const SECTIONS = [
     <Balance records={records} />
     <p class="lede">If the sum fails, <a href={source(".github/workflows/ci.yml")}>the build stops</a> before it publishes. The site that is online stays as it was.</p>
     <Sql query={records} />
-    <nav aria-label="Sections of this page">
-      <ul>{SECTIONS.map(([id, label]) => <li><a href={`#${id}`}>{label}</a></li>)}</ul>
-    </nav>
+    <Sections sections={SECTIONS} />
   </div>
 
   <Band ground="plain" id="clocks" title="Four clocks, and each one answers a different question">
@@ -211,10 +210,6 @@ const SECTIONS = [
   .top { padding-top: 34px; }
   h1 { max-width: 34ch; }
   .lede { text-wrap: pretty; }
-  nav { margin-top: 30px; }
-  nav ul { display: flex; flex-wrap: wrap; gap: 8px; }
-  nav a { display: block; padding: 10px 14px; border: 2px solid var(--line); font: 700 16px/1.3 var(--term); text-decoration: none; }
-  nav a:hover { background: var(--selected); }
   :global(#main section) { border-top: 2px solid var(--line); margin-top: 24px; }
   .example { margin-top: 52px; }
   .rates { margin-top: 22px; }
