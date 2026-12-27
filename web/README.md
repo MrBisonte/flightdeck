@@ -28,7 +28,7 @@ Run `./demo.sh build` in the repository root first. Then, in `web/`:
 | `npm ci` | Installs the pinned packages |
 | `npm run dev` | Serves the site. Reload the page after a change to a query |
 | `npm run check` | Checks the types |
-| `npm test` | Builds the site and checks it |
+| `npm test` | Builds the site and checks it. One test needs Chrome. `CHROME_PATH` names another Chromium |
 | `npm run build` | Writes `dist/` for `/flightdeck/` |
 
 ## Add or change a page
@@ -48,6 +48,7 @@ Rules that `npm test` enforces:
 | A query gives the same rows in DuckDB 2.0.1 and in the browser engine, DuckDB 1.4.3 | The reader can run it |
 | The first view is under 500 KB compressed and asks for no DuckDB file | The page opens fast on a phone |
 | A link, a section and an old address lead to something that exists | A reader keeps old links |
+| The run button on Explore answers in Chrome, and asks no other host | The engine has parts that Node does not run |
 
 Keep arithmetic in SQL. A page only shows a result.
 
