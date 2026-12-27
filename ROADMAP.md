@@ -11,7 +11,7 @@ cut it.
 
 | Experiment | Kind | Where | Decide by |
 |---|---|---|---|
-| Type 2 reference dimensions | Lab | `pipeline/22_gold.sql`, ADR 0002 to 0004 | 2027-01-31 |
+| Type 2 reference dimensions | Lab | `pipeline/21_gold_dimensions.sql`, ADR 0002 to 0004 | 2027-01-31 |
 | PostgreSQL fallback target | Lab | `pipeline/30_load_postgres.py` | 2027-01-31 |
 | `session_context` | Prep | `pipeline/20_curated.sql` | 2027-01-31 |
 
@@ -29,10 +29,6 @@ Nothing open.
 - `scripts/sanitize_flightlog.py` reads `origins.csv` twice. Two of its
   functions only pass through to `keep_only`, and it prints problems in two
   places.
-- The `docs/qa` evidence CSVs predate the full PostgreSQL load and the removal
-  of `dim_mode`. Regenerate them with a live load.
-- `docs/runbook-export.md` gives stale record counts. The exporter prints 22
-  CloudEvents records, not 21, and 6664 trace spans, not 4666.
 
 ### Nice to have
 

@@ -150,7 +150,8 @@ run_curated () {
 
 run_gold () {
   banner "Gold, the game domain at the run grain"
-  duckdb "$DB" -f pipeline/22_gold.sql
+  local part
+  for part in pipeline/2[1-4]_gold_*.sql; do duckdb "$DB" -f "$part"; done
   echo "  -- what happened in the game --"
   duckdb "$DB" -c "SELECT runs, characters_played, avg_run_sim_s, max_kills FROM game_summary;"
   echo "  -- and how the boss fights ended --"

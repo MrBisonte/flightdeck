@@ -47,7 +47,10 @@ LAYERS = {
     "00_raw.sql": "1 raw",
     "10_typed.sql": "2 typed",
     "20_curated.sql": "3 curated",
-    "22_gold.sql": "4 gold",
+    "21_gold_dimensions.sql": "4 gold",
+    "22_gold_facts.sql": "4 gold",
+    "23_gold_metrics.sql": "4 gold",
+    "24_gold_pages.sql": "4 gold",
 }
 
 CREATE = re.compile(

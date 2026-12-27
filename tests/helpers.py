@@ -90,7 +90,9 @@ def page_load_hash(cid: str) -> str:
 SESSION_FILE = "session-2026-09-01T00-00-00-000Z.jsonl"
 
 #: The pipeline files that build the warehouse, in run order.
-LAYERS = ("00_raw.sql", "10_typed.sql", "20_curated.sql", "22_gold.sql")
+LAYERS = ("00_raw.sql", "10_typed.sql", "20_curated.sql",
+          "21_gold_dimensions.sql", "22_gold_facts.sql",
+          "23_gold_metrics.sql", "24_gold_pages.sql")
 
 
 class Recording:
