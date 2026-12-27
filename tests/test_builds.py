@@ -96,3 +96,12 @@ def test_home_names_the_newest_version_and_counts_versions_only(warehouse_of):
     con = warehouse_of(play("page-old", 0, build=OLD), play("page-new", 1, build=NEW),
                        play("page-cached", 2, build=OLD), play("page-text", 3, build="see my site"))
     assert con.execute("SELECT builds, latest_build FROM home_facts").fetchone() == (2, NEW)
+
+
+def test_the_authors_own_error_stays_in_the_records_and_has_a_mark(warehouse_of):
+    recording = play("page-a", 0, build=NEW)
+    recording.err()["msg"] = "Uncaught Error: flight-recorder self-test"
+    con = warehouse_of(recording)
+    assert con.execute("SELECT errors, self_tests FROM build_summary").fetchall() == [(2, 1)]
+    assert con.execute("SELECT what, self_test FROM build_incidents ORDER BY what").fetchall() == [
+        ("Error: x", False), ("Uncaught Error: flight-recorder self-test", True)]

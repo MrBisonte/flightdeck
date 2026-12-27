@@ -1401,7 +1401,13 @@ ORDER BY run_id, seq;
 -- time with the simulation clock running, and every rate divides by them.
 --------------------------------------------------------------------------------
 
--- One row per version. page_loads sums to warehouse_manifest.sessions.
+-- The author throws this error by hand to prove that the recorder catches one. It is
+-- a real record, so it stays in every count of records, and it is no fault of the game.
+CREATE OR REPLACE MACRO is_self_test(message) AS
+    message = 'Uncaught Error: flight-recorder self-test';
+
+-- One row per version. page_loads sums to warehouse_manifest.sessions. errors counts
+-- each error record, and self_tests says how many of them are the author's test.
 CREATE OR REPLACE VIEW build_summary AS
 WITH opened AS (
     SELECT build, build_seq, min(first_srv) AS first_srv, max(last_srv) AS last_srv,
@@ -1424,13 +1430,16 @@ fought AS (
     GROUP BY b.build
 ),
 incidents AS (
-    SELECT session_id, page_load_seq, 'error' AS incident, CAST(NULL AS VARCHAR) AS class FROM errors
+    SELECT session_id, page_load_seq, 'error' AS incident, CAST(NULL AS VARCHAR) AS class,
+           is_self_test(msg) AS self_test
+    FROM errors
     UNION ALL
-    SELECT session_id, page_load_seq, 'alarm', class FROM alarms
+    SELECT session_id, page_load_seq, 'alarm', class, false FROM alarms
 ),
 broke AS (
     SELECT b.build,
            count(*) FILTER (WHERE i.incident = 'error')     AS errors,
+           count(*) FILTER (WHERE i.self_test)              AS self_tests,
            count(*) FILTER (WHERE i.incident = 'alarm')     AS alarms,
            count(*) FILTER (WHERE i.class = 'loop-dead')    AS loop_dead_alarms,
            count(*) FILTER (WHERE i.class = 'logic-freeze') AS logic_freeze_alarms,
@@ -1453,6 +1462,7 @@ SELECT o.build, o.build_seq, o.first_srv, o.last_srv,
        CAST(coalesce(f.boss_unresolved, 0) AS INTEGER)            AS boss_unresolved,
        round(100.0 * f.boss_defeated / f.boss_encounters, 1)      AS boss_defeated_pct,
        CAST(coalesce(k.errors, 0) AS INTEGER)                     AS errors,
+       CAST(coalesce(k.self_tests, 0) AS INTEGER)                 AS self_tests,
        CAST(coalesce(k.alarms, 0) AS INTEGER)                     AS alarms,
        CAST(coalesce(k.loop_dead_alarms, 0) AS INTEGER)           AS loop_dead_alarms,
        CAST(coalesce(k.logic_freeze_alarms, 0) AS INTEGER)        AS logic_freeze_alarms,
@@ -1540,6 +1550,7 @@ WITH incidents AS (
     FROM alarms
 )
 SELECT b.build, b.build_seq, i.incident, i.what, i.location,
+       i.incident = 'error' AND coalesce(is_self_test(i.what), false)  AS self_test,
        CAST(count(*) AS INTEGER)                                       AS times,
        CAST(count(DISTINCT (i.session_id, i.page_load_seq)) AS INTEGER) AS page_loads,
        min(i.srv) AS first_srv,
