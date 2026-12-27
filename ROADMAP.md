@@ -29,10 +29,6 @@ Nothing open.
 - `scripts/sanitize_flightlog.py` reads `origins.csv` twice. Two of its
   functions only pass through to `keep_only`, and it prints problems in two
   places.
-- The `docs/qa` evidence CSVs predate the full PostgreSQL load and the removal
-  of `dim_mode`. Regenerate them with a live load.
-- `docs/runbook-export.md` gives stale record counts. The exporter prints 22
-  CloudEvents records, not 21, and 6664 trace spans, not 4666.
 
 ### Nice to have
 
