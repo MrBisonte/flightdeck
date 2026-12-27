@@ -44,5 +44,5 @@ for (const { id, sql, remake } of queries) {
     results.push({ id, error: String(error) });
   }
 }
-process.stdout.write(JSON.stringify(results));
-process.exit(0);
+// Exit in the callback: stdout is a pipe, and an earlier exit drops what the parent has not read.
+process.stdout.write(JSON.stringify(results), () => process.exit(0));
