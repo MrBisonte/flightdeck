@@ -22,7 +22,7 @@ SELECT * FROM read_parquet('warehouse/raw/**/*.parquet', hive_partitioning = tru
 CREATE OR REPLACE VIEW ref_modes  AS SELECT * FROM read_csv('fixtures/reference/modes.csv');
 -- app_states.csv, characters.csv, boss_kinds.csv and maps.csv hold one row per
 -- version, each with the dates it was valid in the game. The _versions views
--- carry every row for 22_gold.sql. ref_states, ref_chars, ref_bosses and ref_maps
+-- carry every row for 21_gold_dimensions.sql. ref_states, ref_chars, ref_bosses and ref_maps
 -- keep the shape every check here reads: one row per member, its version still
 -- in force.
 CREATE OR REPLACE VIEW ref_state_versions AS
@@ -103,7 +103,7 @@ CREATE OR REPLACE MACRO page_load_hash(cid) AS left(sha256(cid), 32);
 -- tests/test_contract.py asserts these agree.
 --
 -- One row per value a cap has held, with the dates the contract declared it.
--- cap() reads the value still in force. 22_gold.sql keeps the rest as history.
+-- cap() reads the value still in force. 21_gold_dimensions.sql keeps the rest as history.
 CREATE OR REPLACE TABLE contract_caps (
     name       VARCHAR,
     value      BIGINT,

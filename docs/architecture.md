@@ -317,7 +317,7 @@ flowchart LR
   ref[("fixtures/reference")] --> typed
   rawp -.->|10_typed| typed[("sessions, beats, pulses,<br/>events, alarms, blockers,<br/>errors, spans")]
   typed -.->|20_curated| cur["13 views"]
-  cur -.->|22_gold| gold["dimensions and facts"]
+  cur -.->|21 to 24_gold| gold["dimensions and facts"]
   gold -->|25_publish| cparq[("warehouse/curated")]
   cparq ==>|30_load_postgres| pg[("postgres<br/>curated.*")]
   cparq -->|40_export| ph["OTLP, CloudEvents"]

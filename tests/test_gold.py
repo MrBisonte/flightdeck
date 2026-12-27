@@ -196,7 +196,7 @@ def test_the_outcome_and_the_flag_say_the_same(con):
 
 def test_the_reference_data_decides_what_a_run_is(con):
     """Run membership must come from app_states.csv, not a list in the SQL."""
-    sql = (ROOT / "pipeline" / "22_gold.sql").read_text(encoding="utf-8")
+    sql = (ROOT / "pipeline" / "22_gold_facts.sql").read_text(encoding="utf-8")
     assert "dim_app_state" in sql
     states = (ROOT / "fixtures" / "reference" / "app_states.csv").read_text(encoding="utf-8")
     header = states.splitlines()[0].split(",")

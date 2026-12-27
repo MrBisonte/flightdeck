@@ -11,7 +11,7 @@ cut it.
 
 | Experiment | Kind | Where | Decide by |
 |---|---|---|---|
-| Type 2 reference dimensions | Lab | `pipeline/22_gold.sql`, ADR 0002 to 0004 | 2027-01-31 |
+| Type 2 reference dimensions | Lab | `pipeline/21_gold_dimensions.sql`, ADR 0002 to 0004 | 2027-01-31 |
 | PostgreSQL fallback target | Lab | `pipeline/30_load_postgres.py` | 2027-01-31 |
 | `session_context` | Prep | `pipeline/20_curated.sql` | 2027-01-31 |
 
