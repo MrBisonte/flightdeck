@@ -1,0 +1,35 @@
+# Weekly pull requests for new versions. One per ecosystem, so CI runs once for each.
+#
+# Two packages have a second home that Dependabot cannot change, so a pull request
+# for them alone is always red. Each stays out here, for new versions only: a
+# security update still opens one.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        update-types: [minor, patch]
+    ignore:
+      # Needs the Parquet extension of the same version, see web/README.md.
+      - dependency-name: "@duckdb/duckdb-wasm"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # The CLI in ci.yml has the same version, see tests/test_toolchain.py.
+      - dependency-name: duckdb
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
