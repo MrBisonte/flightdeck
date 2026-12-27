@@ -103,6 +103,7 @@
       "SATCHEL_ARMED",
       "PLAYER_HIT",
       "SHIELD_BLOCKED",
+      "LAST_STAND",
       "PICKUP_TAKEN",
       "GAME_OVER",
       "CROWS_AGGRO",
