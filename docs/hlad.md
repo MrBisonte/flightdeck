@@ -155,7 +155,7 @@ same data, so a wider range is possible in production.
 | `ref_bosses` | view | 5 | one documented boss |
 | `ref_maps` | view | 5 | one documented map |
 | `ref_alarm_classes` | view | 3 | one alarm class the game lists |
-| `ref_events` | view | 84 | one event type the game lists |
+| `ref_events` | view | 85 | one event type the game lists |
 | `ref_origins` | view | 6 | one known request origin |
 | `contract_caps` | table | 5 | one cap |
 | `contract_required_fields` | table | 23 | one field that a record kind must carry |

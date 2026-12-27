@@ -45,7 +45,7 @@ optional_fields:
 
 enums:
   # The event types are not repeated here. contracts/game_schema.json holds all
-  # 84, and pipeline/10_typed.sql reads them from that file.
+  # 85, and pipeline/10_typed.sql reads them from that file.
   # 15 application states, the values the render dispatch branches on.
   state: [menu, charselect, mapselect, controls, playing, stage_intro,
           boss_entrance, boss_fight, paused, chooser, inventory, talents,
