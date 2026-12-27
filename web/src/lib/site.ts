@@ -12,6 +12,8 @@ export const PAGES = [
 /** The places outside this site that pages link to. */
 export const LINKS = {
   game: "https://mrbisonte.github.io/crow-archer/",
+  /** The game with the recorder on. The game shows a notice first, and this site publishes the run. */
+  gameRecorded: "https://mrbisonte.github.io/crow-archer/?rec=1",
   source: "https://github.com/MrBisonte/flightdeck",
   gameSource: "https://github.com/MrBisonte/crow-archer",
 } as const;
