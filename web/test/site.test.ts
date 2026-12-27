@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { gzipSync } from "node:zlib";
+import { chromium } from "playwright-core";
 import { BASE as base } from "../src/lib/base.ts";
 import { MOVED } from "../src/lib/moved.ts";
 import { loadQueries, type Query } from "../src/lib/queries.ts";
 import { read, type Tag } from "./html.ts";
+
+/** The browser refuses a page, a script or an engine that comes with another type. */
+const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".wasm": "application/wasm" };
 
 /** The most a first view may weigh, compressed. */
 const LIMIT = 500_000;
@@ -196,6 +202,43 @@ describe("the built site", () => {
     const assets = readdirSync(join(out, "_astro")).join("\n");
     assert.match(assets, /duckdb-eh.*\.wasm/);
     assert.match(assets, /duckdb-browser-eh\.worker.*\.js/);
+  });
+
+  test("a reader presses Run on Explore, and the browser shows the rows", { timeout: 120_000 }, async (t) => {
+    const server = createServer((request, response) => {
+      const file = join(out, decodeURI(new URL(request.url!, "http://x").pathname).slice(base.length));
+      const found = existsSync(file) && statSync(file).isDirectory() ? join(file, "index.html") : file;
+      if (!existsSync(found)) return void response.writeHead(404).end();
+      response.writeHead(200, { "content-type": TYPES[extname(found)] ?? "application/octet-stream" }).end(readFileSync(found));
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    t.after(() => server.close());
+    // The Chrome of this computer. CHROME_PATH names another one.
+    const { CHROME_PATH } = process.env;
+    const browser = await chromium.launch(CHROME_PATH ? { executablePath: CHROME_PATH } : { channel: "chrome" });
+    t.after(() => browser.close());
+
+    const page = await browser.newPage();
+    const own = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const faults: string[] = [];
+    page.on("pageerror", (error) => faults.push(String(error)));
+    page.on("request", (r) => { if (!r.url().startsWith(own) && !/^(blob|data):/.test(r.url())) faults.push(`asks another host: ${r.url()}`); });
+    page.on("response", (r) => { if (r.status() >= 400) faults.push(`${r.status()} ${r.url()}`); });
+
+    await page.goto(`${own}${base}explore/`);
+    const box = page.locator("[data-sql-box]").first();
+    const { runs } = (await loadQueries("home")).run_total!.rows[0]!;
+    await box.locator("textarea").fill("SELECT count(*) AS runs FROM fact_run");
+    await box.locator("[data-run]").click();
+    await box.locator(".result td, [role=status]:text('The query failed')").first().waitFor({ timeout: 90_000 });
+    assert.match(await box.locator("[role=status]").innerText(), /^This browser ran the query/);
+    assert.deepEqual(await box.locator(".result :is(th, td)").allTextContents(), ["runs", String(runs)]);
+
+    await box.locator("textarea").fill("SELECT no_such_column FROM fact_run");
+    await box.locator("[data-run]").click();
+    await box.getByText("The query failed.").waitFor({ timeout: 30_000 });
+    assert.equal(await box.locator(".result td").count(), 0, "a failed query leaves no old rows");
+    assert.deepEqual(faults, []);
   });
 
   test("every chart has its alternative text and a table of its numbers", () => {
