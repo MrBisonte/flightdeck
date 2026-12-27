@@ -64,6 +64,7 @@ Keep arithmetic in SQL. A page only shows a result.
 | `DataTable` | The rows of a query. `columns` picks, orders and names them. On a phone the first column stays in view |
 | `Chart` | An Observable Plot drawing, with its numbers and its SQL |
 | `Sql` | The SQL of a query, folded, with the run button |
+| `Sections` | The links to the sections of a long page |
 | `SqlBox` | The run button for your own element with `data-sql`, for example a `<textarea>` |
 | `Sprite` | One drawing of the game, by its id in `src/assets/sprites.svg` |
 | `Word` | A word in the title lettering. It has only the letters of FLIGHTDECK and the digits |

@@ -23,5 +23,7 @@ export function drawChart(size: Size, draw: Draw, alt: string): string {
     ariaLabel: alt,
   });
   svg.setAttribute("role", "img");
-  return String(svg);
+  // Plot names each group of marks, for example "bar". A group has no role, so ARIA allows it no
+  // name, and `alt` is the text of the whole drawing.
+  return String(svg).replace(/(<g\b[^>]*?) aria-label="[^"]*"/g, "$1");
 }
